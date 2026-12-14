@@ -5,25 +5,43 @@ import 'package:provider/provider.dart';
 import 'config.dart';
 import 'data/api_repository.dart';
 import 'data/mock_repository.dart';
+import 'data/onboarding_storage.dart';
 import 'data/repository.dart';
+import 'screens/auth_screens.dart';
+import 'screens/onboarding_screen.dart';
 import 'screens/shell.dart';
 import 'state/app_state.dart';
 import 'theme.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final onboardingSeen = await OnboardingStorage.isSeen();
   final ObrazRepository repo = AppConfig.useMock
       ? MockRepository()
       : ApiRepository(baseUrl: AppConfig.apiBaseUrl, token: AppConfig.apiToken);
   runApp(
     ChangeNotifierProvider(
-      create: (_) => AppState(repo)..bootstrap(),
-      child: const ObrazApp(),
+      // без токена данные грузятся после входа/регистрации (AppState.login/register)
+      create: (_) {
+        final state = AppState(repo);
+        if (AppConfig.skipAuth) state.bootstrap();
+        return state;
+      },
+      child: ObrazApp(onboardingSeen: onboardingSeen),
     ),
   );
 }
 
 class ObrazApp extends StatelessWidget {
-  const ObrazApp({super.key});
+  const ObrazApp({super.key, this.onboardingSeen = false});
+
+  /// Онбординг уже показывали — сразу открываем регистрацию.
+  final bool onboardingSeen;
+
+  Widget get _home {
+    if (AppConfig.skipAuth) return const MainShell();
+    return onboardingSeen ? const RegisterScreen() : const OnboardingScreen();
+  }
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -36,7 +54,7 @@ class ObrazApp extends StatelessWidget {
           dragDevices: {PointerDeviceKind.touch, PointerDeviceKind.mouse, PointerDeviceKind.trackpad, PointerDeviceKind.stylus},
         ),
         builder: (context, child) => PhoneFrame(child: child!),
-        home: const MainShell(),
+        home: _home,
       );
 }
 

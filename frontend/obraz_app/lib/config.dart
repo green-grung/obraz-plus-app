@@ -8,6 +8,10 @@ class AppConfig {
   /// Токен для отладки, пока нет экранов входа.
   static const apiToken = String.fromEnvironment('API_TOKEN');
 
+  /// Сразу открыть главный экран без онбординга и входа
+  /// (`--dart-define=SKIP_AUTH=true` или заданный API_TOKEN).
+  static const skipAuth = bool.fromEnvironment('SKIP_AUTH') || apiToken != '';
+
   /// Mock: имитировать ошибку удаления фона, чтобы посмотреть экран ошибки.
   static const mockFailBackground = bool.fromEnvironment('MOCK_FAIL_BG');
 }

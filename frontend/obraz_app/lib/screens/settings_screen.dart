@@ -5,7 +5,9 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/bottom_nav.dart';
 import '../widgets/common.dart';
+import '../widgets/onboarding_parts.dart' show fadeRoute;
 import '../widgets/shapes.dart';
+import 'auth_screens.dart';
 
 class _Avatar extends StatelessWidget {
   const _Avatar({this.url});
@@ -106,6 +108,17 @@ class SettingsScreen extends StatelessWidget {
                 ]),
               ),
               const SizedBox(height: 20),
+              CreamCard(
+                radius: 32,
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: ListRow(
+                  title: 'Выйти из аккаунта',
+                  titleStyle: AppText.base(size: 15, color: AppColors.wineBright, weight: FontWeight.w500),
+                  trailing: const SizedBox.shrink(),
+                  onTap: () => _logout(context),
+                ),
+              ),
+              const SizedBox(height: 20),
               Text('Образ+\nтвой стиль, твои правила',
                   textAlign: TextAlign.center, style: AppText.base(size: 10, color: AppColors.muted, height: 1.2)),
             ]),
@@ -113,6 +126,20 @@ class SettingsScreen extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _logout(BuildContext context) async {
+    final ok = await confirmSheet(
+      context,
+      title: 'Выйти из аккаунта?',
+      text: 'Гардероб и образы сохранятся — войди снова, чтобы продолжить.',
+      confirm: 'Выйти',
+    );
+    if (!ok || !context.mounted) return;
+    final state = context.read<AppState>();
+    // сначала уходим со всех экранов, потом чистим данные — старые экраны не увидят пустого user
+    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(fadeRoute(const LoginScreen()), (_) => false);
+    await state.logout();
   }
 
   void _about(BuildContext context) => showAboutDialog(

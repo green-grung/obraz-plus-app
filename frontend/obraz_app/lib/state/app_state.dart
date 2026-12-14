@@ -43,6 +43,31 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  // --- авторизация: репозиторий сохраняет токен, затем грузим данные ---
+  Future<void> login(String email, String password) async {
+    await repo.login(email, password);
+    await bootstrap();
+  }
+
+  Future<void> register(String name, String email, String password) async {
+    await repo.register(email, password, name);
+    await bootstrap();
+  }
+
+  /// Забывает токен и очищает данные прошлого пользователя.
+  Future<void> logout() async {
+    await repo.logout();
+    user = null;
+    profile = null;
+    items = [];
+    outfits = [];
+    ready = false;
+    error = null;
+    toast = null;
+    _toastTimer?.cancel();
+    notifyListeners();
+  }
+
   void showToast(String title, [String? subtitle]) {
     toast = ToastData(title, subtitle);
     _toastTimer?.cancel();

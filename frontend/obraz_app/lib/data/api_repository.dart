@@ -64,6 +64,9 @@ class ApiRepository implements ObrazRepository {
     _token = j['access_token'] as String;
   }
 
+  @override
+  Future<void> logout() async => _token = null;
+
   // Расширение контракта: GET/PATCH /users/me.
   @override
   Future<AppUser> me() async => AppUser.fromJson(await _get('/users/me') as Map<String, dynamic>);

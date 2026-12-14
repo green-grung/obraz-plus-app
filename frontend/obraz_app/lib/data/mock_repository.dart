@@ -69,6 +69,9 @@ class MockRepository implements ObrazRepository {
   Future<void> login(String email, String password) => _later(() {});
 
   @override
+  Future<void> logout() async {}
+
+  @override
   Future<void> register(String email, String password, String name) => _later(() {
         _user = AppUser(id: _user.id, email: email, name: name, avatarUrl: _user.avatarUrl);
       });
