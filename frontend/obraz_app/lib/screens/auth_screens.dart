@@ -10,7 +10,7 @@ import 'color_type_intro_screen.dart';
 import 'shell.dart';
 
 final _emailPattern = RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$');
-const _minPasswordLength = 6;
+const _minPasswordLength = 8;
 
 String _errorText(Object e) {
   if (e is ApiException) {
@@ -57,9 +57,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (invalid != null) return;
     setState(() => _busy = true);
     try {
-      await context.read<AppState>().register(_name.text.trim(), _email.text.trim(), _password.text);
+      final active = await context.read<AppState>().register(_name.text.trim(), _email.text.trim(), _password.text);
       if (!mounted) return;
       TextInput.finishAutofillContext();
+      if (!active) {
+        setState(() => _error = 'Подтверди почту по ссылке из письма, затем нажми «У меня уже есть аккаунт».');
+        return;
+      }
       Navigator.of(context).pushReplacement(fadeRoute(const ColorTypeIntroScreen()));
     } catch (e) {
       if (mounted) setState(() => _error = _errorText(e));

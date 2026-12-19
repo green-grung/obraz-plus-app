@@ -49,9 +49,10 @@ class AppState extends ChangeNotifier {
     await bootstrap();
   }
 
-  Future<void> register(String name, String email, String password) async {
-    await repo.register(email, password, name);
-    await bootstrap();
+  Future<bool> register(String name, String email, String password) async {
+    final active = await repo.register(email, password, name);
+    if (active) await bootstrap();
+    return active;
   }
 
   /// Забывает токен и очищает данные прошлого пользователя.
@@ -88,6 +89,11 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> updateAvatar(PickedPhoto photo) async {
+    user = await repo.uploadAvatar(photo);
+    notifyListeners();
+  }
+
   // --- внешность ---
   Future<AiTask> analyzeAppearance(PickedPhoto photo) async {
     final done = await waitForTask(repo, await repo.analyzeAppearance(photo));
@@ -114,8 +120,11 @@ class AppState extends ChangeNotifier {
     return ClothingItem.fromJson(done.result as Map<String, dynamic>);
   }
 
-  Future<ClothingItem> saveClothing(ClothingItem item) async {
-    final saved = await repo.updateClothing(item.id, item.toPatch());
+  Future<ClothingItem> saveClothing(ClothingItem item, {String? replacePhotoFor}) async {
+    final saved = await repo.updateClothing(replacePhotoFor ?? item.id, {
+      ...item.toPatch(),
+      if (replacePhotoFor != null) 'replacement_id': item.id,
+    });
     await Future.wait([refreshWardrobe(), refreshOutfits()]);
     return saved;
   }
@@ -170,11 +179,9 @@ class AppState extends ChangeNotifier {
   }
 
   /// ИИ-стилист: создаёт задачу и ждёт результат (массив образов).
-  Future<Outfit> generateOutfit(OutfitRequest req, {bool Function()? isCancelled}) async {
+  Future<List<Outfit>> generateOutfits(OutfitRequest req, {bool Function()? isCancelled}) async {
     final done = await waitForTask(repo, await repo.generateOutfit(req), isCancelled: isCancelled);
     if (done.status == TaskStatus.failed) throw done.error ?? 'Не удалось подобрать наряд';
-    final list = (done.result as List).map((e) => Outfit.fromJson(e as Map<String, dynamic>)).toList();
-    await refreshOutfits();
-    return list.first;
+    return (done.result as List).map((e) => Outfit.fromJson(e as Map<String, dynamic>)).toList();
   }
 }

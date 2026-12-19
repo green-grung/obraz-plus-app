@@ -9,11 +9,12 @@ import '../models/models.dart';
 abstract class ObrazRepository {
   // --- auth (POST /auth/register, POST /auth/login) ---
   Future<void> login(String email, String password);
-  Future<void> register(String email, String password, String name);
-  /// Клиентский выход: забывает токен (отдельного эндпоинта на сервере нет).
+  /// Возвращает false, если перед входом нужно подтвердить почту.
+  Future<bool> register(String email, String password, String name);
   Future<void> logout();
   Future<AppUser> me();
   Future<AppUser> updateMe(Map<String, dynamic> patch);
+  Future<AppUser> uploadAvatar(PickedPhoto photo);
 
   // --- внешность ---
   Future<AppearanceProfile?> getAppearance(); // GET /appearance

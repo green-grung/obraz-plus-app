@@ -72,8 +72,9 @@ class MockRepository implements ObrazRepository {
   Future<void> logout() async {}
 
   @override
-  Future<void> register(String email, String password, String name) => _later(() {
+  Future<bool> register(String email, String password, String name) => _later(() {
         _user = AppUser(id: _user.id, email: email, name: name, avatarUrl: _user.avatarUrl);
+        return true;
       });
 
   @override
@@ -84,6 +85,9 @@ class MockRepository implements ObrazRepository {
         _user = AppUser.fromJson({..._user.toJson(), ...patch});
         return _user;
       });
+  @override
+  Future<AppUser> uploadAvatar(PickedPhoto photo) =>
+      updateMe({'avatar_url': LocalImages.put(photo.bytes)});
 
   // --- внешность ---
   @override
@@ -124,8 +128,14 @@ class MockRepository implements ObrazRepository {
   @override
   Future<ClothingItem> updateClothing(String id, Map<String, dynamic> patch) => _later(() {
         final i = _items.indexWhere((e) => e.id == id);
-        final updated = ClothingItem.fromJson({..._items[i].toJson(), ...patch});
+        final replacement = _items.where((item) => item.id == patch['replacement_id']).firstOrNull;
+        final updated = ClothingItem.fromJson({
+          ..._items[i].toJson(), ...patch,
+          if (replacement != null) 'image_url': replacement.imageUrl,
+          if (replacement != null) 'background_removed': replacement.backgroundRemoved,
+        });
         _items[i] = updated;
+        if (replacement != null) _items.removeWhere((item) => item.id == replacement.id);
         for (final o in _outfits) {
           o.items = [for (final it in o.items) it.id == id ? updated : it];
         }
@@ -155,7 +165,7 @@ class MockRepository implements ObrazRepository {
       ));
 
   Outfit _pickOutfit(OutfitRequest r) {
-    final season = r.weather.season;
+    final season = r.season;
     List<ClothingItem> of(ClothingCategory c) {
       final all = _items.where((i) => i.category == c).toList();
       final fit = all.where((i) => i.seasons.isEmpty || i.seasons.contains(season)).toList();
@@ -170,17 +180,17 @@ class MockRepository implements ObrazRepository {
       if (!has(c) && of(c).isNotEmpty) chosen.add(of(c).first);
     }
 
-    final wantsDress = r.occasions.any((o) => o == Occasion.date || o == Occasion.party);
+    final wantsDress = r.occasion == Occasion.date || r.occasion == Occasion.party;
     if (wantsDress && of(ClothingCategory.dress).isNotEmpty && !has(ClothingCategory.top)) {
       add(ClothingCategory.dress);
     } else {
       add(ClothingCategory.top);
       add(ClothingCategory.bottom);
     }
-    if (r.weather.index >= Weather.cool.index) add(ClothingCategory.outerwear);
+    if (season == Season.autumn || season == Season.winter) add(ClothingCategory.outerwear);
     add(ClothingCategory.shoes);
 
-    final occ = r.occasions.isNotEmpty ? r.occasions.first : Occasion.casual;
+    final occ = r.occasion;
     return Outfit(
       id: _id('outfit'),
       name: 'Образ: ${occ.label.toLowerCase()}',
@@ -259,9 +269,16 @@ class MockRepository implements ObrazRepository {
 
   // --- сиды ---
   static const _seedProfileJson = <String, dynamic>{
+    'demo': true,
     'color_type': 'deep_autumn',
     'kibbe_type': 'theatrical_romantic',
-    'palette': ['#F3E3A9', '#C49A6C', '#5E1616', '#363636'],
+    'palette': {
+      'best': [
+        '#F3E5AB', '#C19A6B', '#3B1E1A', '#262626',
+        '#2B3B2B', '#A04029', '#C88A1E', '#5E1916', '#005A5B', '#8B4513',
+      ],
+      'avoid': ['#C0C5CE', '#D6EAF8', '#FF1493', '#FFFFFF'],
+    },
     'silhouette_tips': null,
   };
 

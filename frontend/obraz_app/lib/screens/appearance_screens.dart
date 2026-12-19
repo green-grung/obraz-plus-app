@@ -13,7 +13,8 @@ Color hexColor(String hex) {
 }
 
 class _Page extends StatelessWidget {
-  const _Page({required this.children});
+  const _Page({required this.title, required this.children});
+  final String title;
   final List<Widget> children;
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -22,7 +23,7 @@ class _Page extends StatelessWidget {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(0, 16, 0, 32),
             children: [
-              const Padding(padding: EdgeInsets.fromLTRB(20, 0, 20, 14), child: Align(alignment: Alignment.centerLeft, child: RoundBackButton())),
+              Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 14), child: ScreenHeading(title: title)),
               ...children,
             ],
           ),
@@ -92,10 +93,13 @@ class PaletteFlowers extends StatelessWidget {
       row++;
     }
     return Center(
-      child: SizedBox(
-        width: _step * 3 + _size,
-        height: (row - 1) * _rowStep + _size,
-        child: Stack(children: placed),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: SizedBox(
+          width: _step * 3 + _size + 1,
+          height: (row - 1) * _rowStep + _size,
+          child: Stack(children: placed),
+        ),
       ),
     );
   }
@@ -148,13 +152,17 @@ class _TipCarousel extends StatelessWidget {
                   ),
                 ]),
                 const SizedBox(height: 10),
-                Text(t.text, style: AppText.base(size: 12, color: AppColors.cream, height: 1.6)),
-                for (final b in t.bullets)
-                  Padding(
-                    padding: const EdgeInsets.only(left: 8),
-                    child: Text('✓ $b', style: AppText.base(size: 12, color: AppColors.cream, height: 1.55)),
-                  ),
-                if (t.fabrics.isNotEmpty) ...[const Spacer(), _FabricRow(t.fabrics)],
+                Expanded(
+                  child: ListView(children: [
+                    Text(t.text, style: AppText.base(size: 12, color: AppColors.cream, height: 1.6)),
+                    for (final b in t.bullets)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: Text('✓ $b', style: AppText.base(size: 12, color: AppColors.cream, height: 1.55)),
+                      ),
+                    if (t.fabrics.isNotEmpty) ...[const SizedBox(height: 10), _FabricRow(t.fabrics)],
+                  ]),
+                ),
               ]),
             );
           },
@@ -168,8 +176,8 @@ class ColorTypeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final info = colorTypes[profile.colorType];
-    return _Page(children: [
+    final info = colorTypeInfo(profile);
+    return _Page(title: 'Цветотип', children: [
       _HeroCard(title: info?.title ?? profile.colorType, text: info?.description ?? ''),
       const SizedBox(height: 16),
       _Pad(CreamCard(
@@ -189,15 +197,18 @@ class ColorTypeScreen extends StatelessWidget {
           child: Column(children: [
             Text('Лучше избегать', style: AppText.base(size: 14, color: AppColors.ink)),
             const SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                for (final c in profile.avoidPalette)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: Tooltip(message: c.name ?? c.hex, child: Flower(size: 70, fill: hexColor(c.hex))),
-                  ),
-              ],
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final c in profile.avoidPalette)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 2),
+                      child: Tooltip(message: c.name ?? c.hex, child: Flower(size: 70, fill: hexColor(c.hex))),
+                    ),
+                ],
+              ),
             ),
             if (info != null) ...[
               const SizedBox(height: 16),
@@ -224,16 +235,18 @@ class KibbeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final info = kibbeTypes[profile.kibbeType];
+    final info = kibbeTypeInfo(profile);
     if (info == null) {
-      return _Page(children: [_HeroCard(title: profile.kibbeType, text: profile.silhouetteTips ?? '')]);
+      return _Page(title: 'Тип по Кибби', children: [
+        _HeroCard(title: profile.kibbeType ?? 'Тип пока не определён', text: profile.silhouetteTips ?? ''),
+      ]);
     }
     const traitColors = [
       (AppColors.rose, AppColors.cream),
       (AppColors.wine, AppColors.cream),
       (AppColors.pink, AppColors.wine),
     ];
-    return _Page(children: [
+    return _Page(title: 'Тип по Кибби', children: [
       _HeroCard(title: info.title, text: info.description),
       const _H('Основные черты'),
       for (var i = 0; i < info.traits.length; i++)
@@ -248,8 +261,7 @@ class KibbeScreen extends StatelessWidget {
         ),
       const _H('Правила гардероба'),
       _TipCarousel(info.rules, height: 236),
-      const _H('Коллаж'),
-      _Pad(_Collage(info.collage)),
+      if (info.collage.isNotEmpty) ...[const _H('Коллаж'), _Pad(_Collage(info.collage))],
     ]);
   }
 }

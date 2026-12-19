@@ -7,10 +7,15 @@ class AppConfig {
 
   /// Токен для отладки, пока нет экранов входа.
   static const apiToken = String.fromEnvironment('API_TOKEN');
+  static const appearanceAnalysisEnabled =
+      bool.fromEnvironment('ENABLE_APPEARANCE_ANALYSIS', defaultValue: true);
 
   /// Сразу открыть главный экран без онбординга и входа
   /// (`--dart-define=SKIP_AUTH=true` или заданный API_TOKEN).
-  static const skipAuth = bool.fromEnvironment('SKIP_AUTH') || apiToken != '';
+  static const _skipAuth = bool.fromEnvironment('SKIP_AUTH') || apiToken != '';
+  static const _demoOnboarding = bool.fromEnvironment('DEMO_ONBOARDING');
+  static bool get showDemoOnboarding => _demoOnboarding && Uri.base.queryParameters['onboarding'] == '1';
+  static bool get skipAuth => _skipAuth && !showDemoOnboarding;
 
   /// Mock: имитировать ошибку удаления фона, чтобы посмотреть экран ошибки.
   static const mockFailBackground = bool.fromEnvironment('MOCK_FAIL_BG');

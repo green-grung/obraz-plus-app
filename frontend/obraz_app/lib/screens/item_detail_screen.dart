@@ -97,7 +97,7 @@ class ItemDetailScreen extends StatelessWidget {
       backgroundColor: AppColors.bg,
       body: SafeArea(
         child: Column(children: [
-          PillHeader(title: 'В гардероб', dark: true, arrowBack: true, onBack: () => Navigator.pop(context)),
+          PillHeader(title: 'Карточка вещи', dark: true, arrowBack: true, onBack: () => Navigator.pop(context)),
           Expanded(
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),

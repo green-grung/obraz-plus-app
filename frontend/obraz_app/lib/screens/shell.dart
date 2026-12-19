@@ -17,15 +17,31 @@ class MainShell extends StatefulWidget {
   State<MainShell> createState() => _MainShellState();
 }
 
-class _MainShellState extends State<MainShell> {
+class _MainShellState extends State<MainShell> with SingleTickerProviderStateMixin {
   int _index = 1;
   final _keys = List.generate(3, (_) => GlobalKey<NavigatorState>());
+  late final _tabTransition = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+    value: 1,
+  );
+
+  @override
+  void dispose() {
+    _tabTransition.dispose();
+    super.dispose();
+  }
 
   void _select(int i) {
     if (i == _index) {
       _keys[i].currentState?.popUntil((r) => r.isFirst);
     } else {
       setState(() => _index = i);
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _tabTransition.value = 1;
+      } else {
+        _tabTransition.forward(from: 0);
+      }
     }
   }
 
@@ -48,7 +64,7 @@ class _MainShellState extends State<MainShell> {
         if (nav != null && nav.canPop()) {
           nav.pop();
         } else if (_index != 1) {
-          setState(() => _index = 1);
+          _select(1);
         }
       },
       child: Scaffold(
@@ -58,13 +74,18 @@ class _MainShellState extends State<MainShell> {
             : Stack(
                 children: [
                   Positioned.fill(
-                    child: IndexedStack(
-                      index: _index,
-                      children: [
-                        _tab(0, const SettingsScreen()),
-                        _tab(1, HomeScreen(onOpenWardrobe: () => _select(2))),
-                        _tab(2, const WardrobeScreen()),
-                      ],
+                    child: FadeTransition(
+                      opacity: _tabTransition.drive(
+                        Tween(begin: 0.45, end: 1.0).chain(CurveTween(curve: Curves.easeOut)),
+                      ),
+                      child: IndexedStack(
+                        index: _index,
+                        children: [
+                          _tab(0, const SettingsScreen()),
+                          _tab(1, HomeScreen(onOpenWardrobe: () => _select(2))),
+                          _tab(2, const WardrobeScreen()),
+                        ],
+                      ),
                     ),
                   ),
                   if (state.toast != null)

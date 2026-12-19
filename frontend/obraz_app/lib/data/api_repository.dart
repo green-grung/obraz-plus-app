@@ -15,6 +15,7 @@ class ApiRepository implements ObrazRepository {
   final String baseUrl;
   final http.Client _http;
   String? _token;
+  Future<bool>? _sessionRefresh;
 
   Uri _u(String path) => Uri.parse('$baseUrl$path');
 
@@ -33,22 +34,39 @@ class ApiRepository implements ObrazRepository {
     return body;
   }
 
-  Future<dynamic> _get(String path) async => _decode(await _http.get(_u(path), headers: _headers));
+  Future<http.Response> _request(Future<http.Response> Function() send, {bool retrySession = true}) async {
+    final attemptedToken = _token;
+    final response = await send();
+    if (response.statusCode == 401 && retrySession && attemptedToken != null) {
+      final authenticated = _token != attemptedToken ? _token != null : await restoreSession();
+      if (authenticated) return send();
+    }
+    return response;
+  }
+
+  Future<dynamic> _get(String path) async =>
+      _decode(await _request(() => _http.get(_u(path), headers: _headers)));
 
   Future<dynamic> _send(String method, String path, [Object? body]) async {
-    final req = http.Request(method, _u(path))
-      ..headers.addAll(_headers)
-      ..headers['Content-Type'] = 'application/json';
-    if (body != null) req.body = jsonEncode(body);
-    return _decode(await http.Response.fromStream(await _http.send(req)));
+    final result = await _request(() async {
+      final req = http.Request(method, _u(path))
+        ..headers.addAll(_headers)
+        ..headers['Content-Type'] = 'application/json';
+      if (body != null) req.body = jsonEncode(body);
+      return http.Response.fromStream(await _http.send(req));
+    }, retrySession: !path.startsWith('/auth/'));
+    return _decode(result);
   }
 
   Future<dynamic> _upload(String path, PickedPhoto photo, [Map<String, String> fields = const {}]) async {
-    final req = http.MultipartRequest('POST', _u(path))
-      ..headers.addAll(_headers)
-      ..fields.addAll(fields)
-      ..files.add(http.MultipartFile.fromBytes('photo', photo.bytes, filename: photo.filename));
-    return _decode(await http.Response.fromStream(await _http.send(req)));
+    final response = await _request(() {
+      final req = http.MultipartRequest('POST', _u(path))
+        ..headers.addAll(_headers)
+        ..fields.addAll(fields)
+        ..files.add(http.MultipartFile.fromBytes('photo', photo.bytes, filename: photo.filename));
+      return _http.send(req).then(http.Response.fromStream).timeout(const Duration(seconds: 30));
+    });
+    return _decode(response);
   }
 
   // --- auth ---
@@ -59,13 +77,40 @@ class ApiRepository implements ObrazRepository {
   }
 
   @override
-  Future<void> register(String email, String password, String name) async {
+  Future<bool> register(String email, String password, String name) async {
     final j = await _send('POST', '/auth/register', {'email': email, 'password': password, 'name': name});
+    if (j['confirmation_required'] == true) return false;
     _token = j['access_token'] as String;
+    return true;
+  }
+
+  Future<bool> restoreSession() =>
+      _sessionRefresh ??= _restoreSession().whenComplete(() => _sessionRefresh = null);
+
+  Future<bool> _restoreSession() async {
+    try {
+      final session = await _send('POST', '/auth/session').timeout(const Duration(seconds: 10));
+      _token = session['access_token'] as String?;
+      return _token != null;
+    } on ApiException catch (error) {
+      if (error.statusCode != 401) rethrow;
+      _token = null;
+      return false;
+    }
   }
 
   @override
-  Future<void> logout() async => _token = null;
+  Future<void> logout() async {
+    if (_sessionRefresh case final pending?) {
+      try {
+        await pending;
+      } catch (_) {
+        // The logout request can clear browser cookies even after refresh fails.
+      }
+    }
+    await _send('POST', '/auth/logout');
+    _token = null;
+  }
 
   // Расширение контракта: GET/PATCH /users/me.
   @override
@@ -74,6 +119,9 @@ class ApiRepository implements ObrazRepository {
   @override
   Future<AppUser> updateMe(Map<String, dynamic> patch) async =>
       AppUser.fromJson(await _send('PATCH', '/users/me', patch) as Map<String, dynamic>);
+  @override
+  Future<AppUser> uploadAvatar(PickedPhoto photo) async =>
+      AppUser.fromJson(await _upload('/users/me/avatar', photo) as Map<String, dynamic>);
 
   // --- внешность ---
   @override

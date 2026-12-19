@@ -58,7 +58,11 @@ class _ColorTypeIntroScreenState extends State<ColorTypeIntroScreen> {
         showSoon(context, task.error ?? 'Анализ не удался');
         return;
       }
-      state.showToast('Профиль готов', 'Цветотип и тип по Кибби определены');
+      if (state.profile?.demo == true) {
+        state.showToast('Профиль сохранён', 'Цветотип и тип по Кибби доступны в профиле');
+      } else {
+        state.showToast('Профиль готов', 'Цветотип и тип по Кибби определены');
+      }
       _openApp();
     } catch (_) {
       if (mounted) showSoon(context, 'Анализ не удался. Попробуй другое фото');
