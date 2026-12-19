@@ -15,31 +15,40 @@ import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final onboardingSeen = await OnboardingStorage.isSeen();
+  final onboardingSeen = !AppConfig.showDemoOnboarding && await OnboardingStorage.isSeen();
   final ObrazRepository repo = AppConfig.useMock
       ? MockRepository()
-      : ApiRepository(baseUrl: AppConfig.apiBaseUrl, token: AppConfig.apiToken);
+      : ApiRepository(baseUrl: AppConfig.apiBaseUrl, token: AppConfig.skipAuth ? AppConfig.apiToken : null);
+  var openProfile = AppConfig.skipAuth;
+  if (!openProfile && !AppConfig.showDemoOnboarding && repo is ApiRepository) {
+    try {
+      openProfile = await repo.restoreSession();
+    } catch (_) {
+      // The login screen remains available when the server is down.
+    }
+  }
   runApp(
     ChangeNotifierProvider(
       // без токена данные грузятся после входа/регистрации (AppState.login/register)
       create: (_) {
         final state = AppState(repo);
-        if (AppConfig.skipAuth) state.bootstrap();
+        if (openProfile) state.bootstrap();
         return state;
       },
-      child: ObrazApp(onboardingSeen: onboardingSeen),
+      child: ObrazApp(onboardingSeen: onboardingSeen, openProfile: openProfile),
     ),
   );
 }
 
 class ObrazApp extends StatelessWidget {
-  const ObrazApp({super.key, this.onboardingSeen = false});
+  const ObrazApp({super.key, this.onboardingSeen = false, this.openProfile = false});
 
   /// Онбординг уже показывали — сразу открываем регистрацию.
   final bool onboardingSeen;
+  final bool openProfile;
 
   Widget get _home {
-    if (AppConfig.skipAuth) return const MainShell();
+    if (openProfile) return const MainShell();
     return onboardingSeen ? const RegisterScreen() : const OnboardingScreen();
   }
 

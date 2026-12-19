@@ -85,6 +85,27 @@ class PillHeader extends StatelessWidget {
 }
 
 /// Круглая кнопка «назад» (ИИ-стилист).
+class ScreenHeading extends StatelessWidget {
+  const ScreenHeading({super.key, required this.title, this.subtitle, this.onBack, this.showBack = true});
+
+  final String title;
+  final String? subtitle;
+  final VoidCallback? onBack;
+  final bool showBack;
+
+  @override
+  Widget build(BuildContext context) => Row(children: [
+        if (showBack) ...[RoundBackButton(onTap: onBack), const SizedBox(width: 14)],
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: AppText.base(size: 16, color: AppColors.wineText, weight: FontWeight.w700)),
+            if (subtitle != null)
+              Text(subtitle!, style: AppText.base(size: 14, color: AppColors.wineText)),
+          ]),
+        ),
+      ]);
+}
+
 class RoundBackButton extends StatelessWidget {
   const RoundBackButton({super.key, this.onTap});
   final VoidCallback? onTap;

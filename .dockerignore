@@ -1,0 +1,8 @@
+.git
+**/.DS_Store
+**/.env*
+**/.local
+**/.venv
+**/.dart_tool
+**/build
+**/__pycache__

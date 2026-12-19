@@ -2,14 +2,17 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../config.dart';
 import '../data/style_catalog.dart';
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/bottom_nav.dart';
 import '../widgets/common.dart';
+import '../widgets/outfit_visual.dart';
 import '../widgets/shapes.dart';
 import 'appearance_screens.dart';
+import 'outfit_detail_screen.dart';
 import 'stylist_screens.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -22,6 +25,25 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   bool _analyzing = false;
+  String? _analysisError;
+  String? _outfitSelectionKey;
+  List<Outfit> _featured = [];
+
+  List<Outfit> _featuredOutfits(List<Outfit> outfits) {
+    final recent = outfits
+        .where((outfit) => (outfit.generated || (outfit.review?.score ?? 0) >= 4) &&
+            (outfit.items.isNotEmpty || outfit.imageUrl != null))
+        .toList()
+      ..sort((a, b) => (b.createdAt?.millisecondsSinceEpoch ?? 0)
+          .compareTo(a.createdAt?.millisecondsSinceEpoch ?? 0));
+    final candidates = recent.take(10).toList();
+    final key = candidates.map((outfit) => outfit.id).join('|');
+    if (_outfitSelectionKey != key) {
+      _outfitSelectionKey = key;
+      _featured = (candidates..shuffle()).take(6).toList();
+    }
+    return [for (final selected in _featured) recent.firstWhere((outfit) => outfit.id == selected.id)];
+  }
 
   void _push(Widget page) =>
       Navigator.of(context, rootNavigator: true).push(MaterialPageRoute(builder: (_) => page));
@@ -29,15 +51,29 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _analyze() async {
     final file = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 1600);
     if (file == null || !mounted) return;
-    setState(() => _analyzing = true);
+    setState(() {
+      _analyzing = true;
+      _analysisError = null;
+    });
     final state = context.read<AppState>();
-    final task = await state.analyzeAppearance(PickedPhoto(await file.readAsBytes(), file.name));
-    if (!mounted) return;
-    setState(() => _analyzing = false);
-    if (task.status == TaskStatus.failed) {
-      showSoon(context, task.error ?? 'Анализ не удался');
-    } else {
-      state.showToast('Профиль готов', 'Цветотип и тип по Кибби определены');
+    try {
+      final task = await state
+          .analyzeAppearance(PickedPhoto(await file.readAsBytes(), file.name))
+          .timeout(const Duration(minutes: 2));
+      if (!mounted) return;
+      if (task.status == TaskStatus.completed) {
+        if (state.profile?.demo == true) {
+          state.showToast('Профиль сохранён', 'Цветотип и тип по Кибби доступны в профиле');
+        } else {
+          state.showToast('Профиль готов', 'Цветотип и тип по Кибби определены');
+        }
+      } else {
+        _analysisError = task.error ?? 'Анализ не удался';
+      }
+    } catch (_) {
+      _analysisError = 'Не удалось получить результат';
+    } finally {
+      if (mounted) setState(() => _analyzing = false);
     }
   }
 
@@ -46,14 +82,17 @@ class _HomeScreenState extends State<HomeScreen> {
     final state = context.watch<AppState>();
     final user = state.user;
     final profile = state.profile;
-    final color = colorTypes[profile?.colorType];
-    final kibbe = kibbeTypes[profile?.kibbeType];
+    final color = colorTypeInfo(profile);
+    final kibbe = kibbeTypeInfo(profile);
+    final featured = _featuredOutfits(state.outfits);
 
     return SafeArea(
       bottom: false,
       child: ListView(
         padding: const EdgeInsets.fromLTRB(20, 20, 20, kNavHeight + 20),
         children: [
+          const ScreenHeading(title: 'Главная', showBack: false),
+          const SizedBox(height: 14),
           Row(children: [
             Container(
               width: 72,
@@ -76,6 +115,54 @@ class _HomeScreenState extends State<HomeScreen> {
           const SizedBox(height: 20),
           _StylistCard(onTap: () => _push(const StylistFormScreen())),
           const SizedBox(height: 22),
+          Text('Твои наряды', style: AppText.base(size: 28, color: AppColors.ink, weight: FontWeight.w500)),
+          const SizedBox(height: 10),
+          if (featured.isEmpty)
+            Text('Здесь появятся наряды стилиста и твои образы с высокой оценкой.',
+                style: AppText.base(color: AppColors.muted))
+          else
+            SizedBox(
+              height: 190,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: featured.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (_, index) {
+                  final outfit = featured[index];
+                  return Material(
+                    color: AppColors.cream,
+                    borderRadius: BorderRadius.circular(20),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => _push(OutfitDetailScreen(outfitId: outfit.id)),
+                      child: SizedBox(
+                        width: 143,
+                        child: Stack(fit: StackFit.expand, children: [
+                          if (outfit.imageUrl case final photo?)
+                            AppImage(photo, fit: BoxFit.cover)
+                          else
+                            Center(child: OutfitVisual(outfit: outfit, height: 164)),
+                          if (outfit.createdAt case final date?)
+                            Positioned(
+                              top: 8,
+                              left: 8,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(color: AppColors.cream, borderRadius: BorderRadius.circular(8)),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                                  child: Text(formatDate(date).substring(0, 5),
+                                      style: AppText.base(size: 10, color: AppColors.wine)),
+                                ),
+                              ),
+                            ),
+                        ]),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          const SizedBox(height: 18),
           Text('Твои параметры', style: AppText.base(size: 31, color: AppColors.ink, weight: FontWeight.w500)),
           const SizedBox(height: 18),
           SizedBox(
@@ -90,9 +177,13 @@ class _HomeScreenState extends State<HomeScreen> {
                     label: 'Цветотип',
                     title: color?.shortTitle ?? (_analyzing ? 'анализируем…' : 'не определён'),
                     titleSize: 26,
-                    footer: profile == null ? 'загрузи фото — ИИ определит' : 'описание / палитра / советы',
+                    footer: profile != null
+                        ? 'описание / палитра / советы'
+                        : !AppConfig.appearanceAnalysisEnabled
+                            ? 'анализ недоступен в этой версии'
+                            : _analysisError ?? 'загрузи фото — ИИ определит',
                     onTap: profile == null
-                        ? (_analyzing ? null : _analyze)
+                        ? (_analyzing || !AppConfig.appearanceAnalysisEnabled ? null : _analyze)
                         : () => _push(ColorTypeScreen(profile: profile)),
                   ),
                 ),
@@ -106,10 +197,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         child: _ParamCard(
                           color: AppColors.rose,
                           label: 'Тип по Кибби',
-                          title: kibbe?.shortTitle ?? '—',
+                          title: kibbe?.shortTitle ?? 'Не определён',
                           titleSize: 21,
                           footer: 'правила / черты',
-                          onTap: profile == null ? null : () => _push(KibbeScreen(profile: profile)),
+                          onTap: profile?.kibbeType == null ? null : () => _push(KibbeScreen(profile: profile!)),
                         ),
                       ),
                       const SizedBox(height: 16),
@@ -134,6 +225,12 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ],
             ),
+          ),
+          const SizedBox(height: 16),
+          PrimaryButton(
+            label: 'Список желаемого',
+            icon: Icons.add,
+            onTap: () => showSoon(context, 'Список желаемого'),
           ),
         ],
       ),

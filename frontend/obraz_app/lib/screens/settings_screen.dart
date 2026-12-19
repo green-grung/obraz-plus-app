@@ -1,6 +1,8 @@
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/bottom_nav.dart';
@@ -137,9 +139,14 @@ class SettingsScreen extends StatelessWidget {
     );
     if (!ok || !context.mounted) return;
     final state = context.read<AppState>();
-    // сначала уходим со всех экранов, потом чистим данные — старые экраны не увидят пустого user
-    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(fadeRoute(const LoginScreen()), (_) => false);
-    await state.logout();
+    try {
+      await state.logout();
+      if (context.mounted) {
+        Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(fadeRoute(const LoginScreen()), (_) => false);
+      }
+    } catch (_) {
+      if (context.mounted) state.showToast('Не удалось выйти', 'Попробуй ещё раз');
+    }
   }
 
   void _about(BuildContext context) => showAboutDialog(
@@ -190,6 +197,17 @@ class PersonalDataScreen extends StatelessWidget {
       if (v != null && v.trim().isNotEmpty) await state.updateUser({field: v.trim()});
     }
 
+    Future<void> editAvatar() async {
+      try {
+        final file = await ImagePicker().pickImage(source: ImageSource.gallery);
+        if (file != null && context.mounted) {
+          await state.updateAvatar(PickedPhoto(await file.readAsBytes(), file.name));
+        }
+      } catch (_) {
+        if (context.mounted) state.showToast('Не удалось изменить фото', 'Попробуй выбрать другой файл');
+      }
+    }
+
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
@@ -215,7 +233,7 @@ class PersonalDataScreen extends StatelessWidget {
                         shape: const StadiumBorder(),
                         child: InkWell(
                           customBorder: const StadiumBorder(),
-                          onTap: () => showSoon(context, 'Смена фото профиля'),
+                          onTap: editAvatar,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                             child: Text('Изменить фото', style: AppText.base(size: 14, color: AppColors.wineBright)),

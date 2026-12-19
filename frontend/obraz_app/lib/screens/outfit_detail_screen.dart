@@ -33,7 +33,7 @@ class OutfitDetailScreen extends StatelessWidget {
       backgroundColor: AppColors.bg,
       body: SafeArea(
         child: Column(children: [
-          PillHeader(title: 'К нарядам', dark: true, arrowBack: true, onBack: () => Navigator.pop(context)),
+          PillHeader(title: 'Карточка наряда', dark: true, arrowBack: true, onBack: () => Navigator.pop(context)),
           Expanded(
             child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
@@ -105,7 +105,7 @@ class OutfitDetailScreen extends StatelessWidget {
                     InfoCell('Сезон', o.seasons.isEmpty ? 'Всесезонный' : Season.joinLabels(o.seasons)),
                   ]),
                 ),
-                if (o.tags.isNotEmpty) ...[const SizedBox(height: 12), TagRow(o.tags)],
+                if (o.displayTags.isNotEmpty) ...[const SizedBox(height: 12), TagRow(o.displayTags)],
                 if (o.explanation != null) ...[
                   const SizedBox(height: 12),
                   CreamCard(
@@ -120,6 +120,23 @@ class OutfitDetailScreen extends StatelessWidget {
                   ),
                 ],
                 if (o.note != null) ...[const SizedBox(height: 12), NoteCard(o.note!)],
+                if (o.review case final review?) ...[
+                  const SizedBox(height: 12),
+                  CreamCard(
+                    radius: 22,
+                    padding: const EdgeInsets.all(14),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(
+                        '${review.source == 'gemini' ? 'Оценка ИИ-стилиста' : 'Оценка по правилам'} — ${review.score.toStringAsFixed(1).replaceAll('.', ',')}/5',
+                        style: AppText.base(size: 12, color: AppColors.wine),
+                      ),
+                      const SizedBox(height: 6),
+                      Text('Плюс. ${review.strength}', style: AppText.base(height: 1.4)),
+                      const SizedBox(height: 4),
+                      Text('Что улучшить. ${review.improvement}', style: AppText.base(height: 1.4)),
+                    ]),
+                  ),
+                ],
                 const SizedBox(height: 16),
                 Center(child: Text('Добавлено ${formatDate(o.createdAt)}', style: AppText.base(size: 12, color: AppColors.muted))),
               ],

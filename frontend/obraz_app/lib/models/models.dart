@@ -66,13 +66,16 @@ class AppearanceProfile {
     required this.palette,
     this.avoidPalette = const [],
     this.silhouetteTips,
+    this.demo = false,
+    this.colorDetails,
+    this.kibbeDetails,
   });
 
   /// Код цветотипа, например `deep_autumn`.
   final String colorType;
 
   /// Код типа по Кибби, например `theatrical_romantic`.
-  final String kibbeType;
+  final String? kibbeType;
 
   /// Лучшие цвета.
   final List<PaletteColor> palette;
@@ -81,6 +84,9 @@ class AppearanceProfile {
   /// как `{"best": [...], "avoid": [...]}` — поддерживаем оба формата.
   final List<PaletteColor> avoidPalette;
   final String? silhouetteTips;
+  final bool demo;
+  final Map<String, dynamic>? colorDetails;
+  final Map<String, dynamic>? kibbeDetails;
 
   factory AppearanceProfile.fromJson(Map<String, dynamic> j) {
     final raw = j['palette'];
@@ -94,10 +100,13 @@ class AppearanceProfile {
     }
     return AppearanceProfile(
       colorType: j['color_type'] as String,
-      kibbeType: j['kibbe_type'] as String,
+      kibbeType: j['kibbe_type'] as String?,
       palette: best,
       avoidPalette: avoid,
       silhouetteTips: j['silhouette_tips'] as String?,
+      demo: j['demo'] as bool? ?? false,
+      colorDetails: j['color_details'] as Map<String, dynamic>?,
+      kibbeDetails: j['kibbe_details'] as Map<String, dynamic>?,
     );
   }
 
@@ -109,6 +118,9 @@ class AppearanceProfile {
           'avoid': avoidPalette.map((c) => c.toJson()).toList(),
         },
         'silhouette_tips': silhouetteTips,
+        if (demo) 'demo': true,
+        if (colorDetails != null) 'color_details': colorDetails,
+        if (kibbeDetails != null) 'kibbe_details': kibbeDetails,
       };
 }
 
@@ -203,6 +215,7 @@ class ClothingItem {
 
 /// Образ (`outfits` + `outfit_items`).
 class Outfit {
+  static const stylistTag = 'Создано ИИ-стилистом';
   Outfit({
     required this.id,
     required this.name,
@@ -215,6 +228,9 @@ class Outfit {
     this.imageUrl,
     this.favorite = false,
     this.generated = false,
+    this.candidateId,
+    this.previewOnly = false,
+    this.review,
     this.createdAt,
   });
 
@@ -230,7 +246,11 @@ class Outfit {
   String? imageUrl; // расширение: фото образа целиком
   bool favorite; // расширение: «Любимые»
   bool generated; // создан ИИ (есть request_id)
+  final String? candidateId;
+  final bool previewOnly;
+  final OutfitReview? review;
   DateTime? createdAt;
+  List<String> get displayTags => generated && !tags.contains(stylistTag) ? [...tags, stylistTag] : tags;
 
   factory Outfit.fromJson(Map<String, dynamic> j) => Outfit(
         id: j['id'] as String,
@@ -249,6 +269,10 @@ class Outfit {
         imageUrl: j['image_url'] as String?,
         favorite: j['favorite'] as bool? ?? false,
         generated: j['request_id'] != null || (j['generated'] as bool? ?? false),
+        previewOnly: j['preview_only'] as bool? ?? false,
+        review: j['review'] is Map<String, dynamic>
+            ? OutfitReview.fromJson(j['review'] as Map<String, dynamic>)
+            : null,
         createdAt: j['created_at'] != null ? DateTime.tryParse(j['created_at'] as String) : null,
       );
 
@@ -264,6 +288,7 @@ class Outfit {
         'image_url': imageUrl,
         'favorite': favorite,
         'generated': generated,
+        if (review != null) 'review': review!.toJson(),
         'created_at': createdAt?.toIso8601String(),
       };
 
@@ -275,6 +300,30 @@ class Outfit {
         'tags': tags,
         'note': note,
         'favorite': favorite,
+        if (candidateId != null) 'candidate_id': candidateId,
+      };
+}
+
+class OutfitReview {
+  const OutfitReview({required this.score, required this.strength, required this.improvement, this.source = 'gemini'});
+
+  final double score;
+  final String strength;
+  final String improvement;
+  final String source;
+
+  factory OutfitReview.fromJson(Map<String, dynamic> json) => OutfitReview(
+        score: (json['score'] as num).toDouble(),
+        strength: json['strength'] as String,
+        improvement: json['improvement'] as String,
+        source: json['source'] as String? ?? 'gemini',
+      );
+
+  Map<String, dynamic> toJson() => {
+        'score': score,
+        'strength': strength,
+        'improvement': improvement,
+        'source': source,
       };
 }
 
@@ -313,32 +362,35 @@ class AiTask {
 /// Параметры для `POST /outfits/generate`.
 class OutfitRequest {
   OutfitRequest({
-    required this.occasions,
-    required this.weather,
+    required this.occasion,
+    required this.season,
     this.description,
     this.atmosphere,
     this.itemIds = const [],
     this.instructions,
+    this.useColorType = true,
+    this.useKibbe = true,
   });
 
-  final List<Occasion> occasions;
-  final Weather weather;
+  final Occasion occasion;
+  final Season season;
   final String? description;
   final Atmosphere? atmosphere;
   final List<String> itemIds;
   final String? instructions;
+  final bool useColorType;
+  final bool useKibbe;
 
   Map<String, dynamic> toJson() => {
-        // по контракту: одна строка occasion + season
-        'occasion': occasions.isNotEmpty ? occasions.first.code : Occasion.casual.code,
-        'season': weather.season.code,
+        'occasion': occasion.code,
+        'season': season.code,
         // расширения
-        'occasions': occasions.map((o) => o.code).toList(),
-        'weather': weather.code,
         'description': description,
         'atmosphere': atmosphere?.code,
         'item_ids': itemIds,
         'instructions': instructions,
+        'use_color_type': useColorType,
+        'use_kibbe': useKibbe,
       };
 }
 

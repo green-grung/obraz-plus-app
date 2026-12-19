@@ -2,6 +2,8 @@
 // (`color_type`, `kibbe_type`) и палитру; описания живут на фронте и
 // выбираются по коду. Новый тип — новая запись в map.
 
+import '../models/models.dart';
+
 class Fabric {
   const Fabric(this.label, this.image);
   final String label;
@@ -134,3 +136,43 @@ const kibbeTypes = <String, KibbeInfo>{
     collage: ['$_c/c1.jpg', '$_c/c2.jpg', '$_c/c3.jpg', '$_c/c4.jpg', '$_c/c5.jpg', '$_c/c6.jpg', '$_c/c7.jpg'],
   ),
 };
+
+ColorTypeInfo? colorTypeInfo(AppearanceProfile? profile) {
+  final original = colorTypes[profile?.colorType];
+  final data = profile?.colorDetails;
+  if (data == null) return original;
+  final title = data['title'] as String;
+  return ColorTypeInfo(
+    shortTitle: original?.shortTitle ?? title.toLowerCase(),
+    title: title,
+    description: data['description'] as String,
+    avoidAccent: data['avoid_advice'] as String,
+    avoidRest: '',
+    tips: [
+      StyleTip(title: 'Ткани', text: data['fabric_advice'] as String,
+          fabrics: original?.tips.first.fabrics ?? const []),
+      StyleTip(title: 'Аксессуары', text: data['accessory_advice'] as String),
+    ],
+  );
+}
+
+KibbeInfo? kibbeTypeInfo(AppearanceProfile? profile) {
+  final original = kibbeTypes[profile?.kibbeType];
+  final data = profile?.kibbeDetails;
+  if (original != null || data == null) return original;
+  final title = data['title'] as String;
+  final rules = data['rules'] as Map<String, dynamic>;
+  const labels = {'silhouette': 'Силуэт', 'fabrics': 'Ткани', 'accessories': 'Аксессуары', 'details': 'Детали'};
+  return KibbeInfo(
+    shortTitle: title.toLowerCase(),
+    title: title,
+    description: data['description'] as String,
+    traits: (data['traits'] as List).cast<String>(),
+    rules: [
+      for (final (key, label) in labels.entries.map((entry) => (entry.key, entry.value)))
+        if (rules[key] case final String rule)
+          StyleTip(title: label, text: rule.replaceAll('● ', '\n• ')),
+    ],
+    collage: const [],
+  );
+}

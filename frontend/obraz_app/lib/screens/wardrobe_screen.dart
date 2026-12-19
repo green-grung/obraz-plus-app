@@ -32,6 +32,10 @@ class _WardrobeScreenState extends State<WardrobeScreen> {
     return SafeArea(
       bottom: false,
       child: Column(children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(20, 14, 20, 0),
+          child: ScreenHeading(title: 'Гардероб и наряды', showBack: false),
+        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 19, 14, 0),
           child: _Segmented(index: _tab, onChanged: (i) => setState(() => _tab = i)),
@@ -39,12 +43,30 @@ class _WardrobeScreenState extends State<WardrobeScreen> {
         const SizedBox(height: 10),
         SizedBox(
           height: 41,
-          child: _tab == 0 ? _categoryChips() : _outfitChips(state.outfits),
+          child: AnimatedSwitcher(
+            duration: _switchDuration(context),
+            child: KeyedSubtree(
+              key: ValueKey(_tab),
+              child: _tab == 0 ? _categoryChips() : _outfitChips(state.outfits),
+            ),
+          ),
         ),
-        Expanded(child: _tab == 0 ? _wardrobe(state) : _outfits(state)),
+        Expanded(
+          child: AnimatedSwitcher(
+            duration: _switchDuration(context),
+            child: KeyedSubtree(
+              key: ValueKey(_tab),
+              child: _tab == 0 ? _wardrobe(state) : _outfits(state),
+            ),
+          ),
+        ),
       ]),
     );
   }
+
+  Duration _switchDuration(BuildContext context) => MediaQuery.disableAnimationsOf(context)
+      ? Duration.zero
+      : const Duration(milliseconds: 220);
 
   // ---------- чипы ----------
   Widget _chips(List<(String, bool, VoidCallback)> chips) => ListView.separated(

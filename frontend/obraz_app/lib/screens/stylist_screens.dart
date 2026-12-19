@@ -1,11 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../config.dart';
+import '../data/repository.dart' show ApiException;
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
+import '../widgets/outfit_visual.dart';
 import '../widgets/shapes.dart';
+import 'add_outfit_screen.dart';
 import 'outfit_detail_screen.dart';
 
 class StylistFormScreen extends StatefulWidget {
@@ -16,11 +20,13 @@ class StylistFormScreen extends StatefulWidget {
 
 class _StylistFormScreenState extends State<StylistFormScreen> {
   final _desc = TextEditingController();
-  final Set<Occasion> _occasions = {Occasion.casual};
-  Weather _weather = Weather.warm;
+  Occasion _occasion = Occasion.casual;
+  Season _season = Season.spring;
   Atmosphere _atmosphere = Atmosphere.minimal;
   final List<String> _itemIds = [];
   String? _instructions;
+  bool _useColorType = true;
+  bool _useKibbe = true;
 
   @override
   void dispose() {
@@ -76,19 +82,75 @@ class _StylistFormScreenState extends State<StylistFormScreen> {
         ),
       ),
     );
+    if (!mounted) return;
     setState(() => _itemIds
       ..clear()
       ..addAll(picked));
   }
 
+  Future<void> _editInstructions() async {
+    var instructions = _instructions ?? '';
+    var colorType = _useColorType;
+    var kibbe = _useKibbe;
+    final result = await showModalBottomSheet<(bool, bool, String)>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppColors.cream,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => SafeArea(
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(20, 22, 20, 20 + MediaQuery.viewInsetsOf(context).bottom),
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('Дополнительные инструкции', style: AppText.base(size: 21, color: AppColors.wineText)),
+              const SizedBox(height: 12),
+              CheckboxListTile(
+                title: const Text('Подобрать с учётом цветотипа'),
+                contentPadding: EdgeInsets.zero,
+                value: colorType,
+                onChanged: (value) => update(() => colorType = value ?? false),
+              ),
+              CheckboxListTile(
+                title: const Text('Подобрать с учётом типа по Кибби'),
+                contentPadding: EdgeInsets.zero,
+                value: kibbe,
+                onChanged: (value) => update(() => kibbe = value ?? false),
+              ),
+              const SizedBox(height: 8),
+              TextFormField(
+                initialValue: instructions,
+                onChanged: (value) => instructions = value,
+                maxLength: 500,
+                maxLines: 3,
+                decoration: const InputDecoration(hintText: 'Например, образ в стиле гранж'),
+              ),
+              const SizedBox(height: 12),
+              PrimaryButton(
+                label: 'Готово',
+                onTap: () => Navigator.pop(context, (colorType, kibbe, instructions.trim())),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+    if (!mounted || result == null) return;
+    setState(() {
+      _useColorType = result.$1;
+      _useKibbe = result.$2;
+      _instructions = result.$3.isEmpty ? null : result.$3;
+    });
+  }
+
   void _submit() {
     final req = OutfitRequest(
-      occasions: _occasions.toList()..sort((a, b) => a.index.compareTo(b.index)),
-      weather: _weather,
+      occasion: _occasion,
+      season: _season,
       description: _desc.text.trim().isEmpty ? null : _desc.text.trim(),
       atmosphere: _atmosphere,
       itemIds: List.of(_itemIds),
       instructions: _instructions,
+      useColorType: _useColorType,
+      useKibbe: _useKibbe,
     );
     Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => StylistLoadingScreen(request: req)));
   }
@@ -143,11 +205,12 @@ class _StylistFormScreenState extends State<StylistFormScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
           children: [
-            const Align(alignment: Alignment.centerLeft, child: RoundBackButton()),
+            const ScreenHeading(title: 'Ваш ИИ-стилист', subtitle: 'Готов собрать вам образ'),
             const SizedBox(height: 23),
             _card('К какому событию вы подбираете наряд?', [
               TextField(
                 controller: _desc,
+                maxLength: 500,
                 style: AppText.base(size: 15, color: AppColors.ink),
                 decoration: InputDecoration(
                   hintText: 'Опишите случай...',
@@ -158,11 +221,10 @@ class _StylistFormScreenState extends State<StylistFormScreen> {
                 ),
               ),
               const SizedBox(height: 14),
-              _pills<Occasion>(Occasion.values, (o) => o.label, _occasions.contains,
-                  (o) => _occasions.contains(o) ? (_occasions.length > 1 ? _occasions.remove(o) : null) : _occasions.add(o)),
+              _pills<Occasion>(Occasion.values, (o) => o.label, (o) => o == _occasion, (o) => _occasion = o),
             ]),
-            _card('Какая погода?', [
-              _pills<Weather>(Weather.values, (w) => w.label, (w) => w == _weather, (w) => _weather = w),
+            _card('Какой сезон?', [
+              _pills<Season>(Season.values, (s) => s.label, (s) => s == _season, (s) => _season = s),
             ]),
             _card('Дополнительно', [
               _extraRow(
@@ -187,10 +249,7 @@ class _StylistFormScreenState extends State<StylistFormScreen> {
               _extraRow(
                 Text(_instructions == null ? 'Дополнительные инструкции' : 'Инструкции: $_instructions',
                     maxLines: 2, overflow: TextOverflow.ellipsis, style: muted),
-                () async {
-                  final t = await promptText(context, title: 'Дополнительные инструкции', initial: _instructions, hint: 'Например, без каблуков', maxLines: 3);
-                  if (t != null) setState(() => _instructions = t.trim().isEmpty ? null : t.trim());
-                },
+                _editInstructions,
                 divider: false,
               ),
             ]),
@@ -229,11 +288,21 @@ class _StylistLoadingScreenState extends State<StylistLoadingScreen> {
   Future<void> _run() async {
     setState(() => _error = null);
     try {
-      final outfit = await context.read<AppState>().generateOutfit(widget.request, isCancelled: () => _cancelled);
+      final state = context.read<AppState>();
+      final outfits = await state.generateOutfits(widget.request, isCancelled: () => _cancelled);
       if (!mounted || _cancelled) return;
-      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => OutfitDetailScreen(outfitId: outfit.id)));
+      if (outfits.isEmpty) throw 'Сервер не вернул варианты';
+      if (AppConfig.useMock) {
+        await state.refreshOutfits();
+        if (!mounted || _cancelled) return;
+        Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => OutfitDetailScreen(outfitId: outfits.first.id)));
+      } else {
+        Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => _StylistResults(outfits: outfits)));
+      }
     } catch (e) {
-      if (mounted && !_cancelled) setState(() => _error = '$e');
+      if (mounted && !_cancelled) {
+        setState(() => _error = e is ApiException ? e.message : '$e');
+      }
     }
   }
 
@@ -280,7 +349,7 @@ class _StylistLoadingScreenState extends State<StylistLoadingScreen> {
                       Text(_error == null ? 'Подбираем наряд' : 'Не получилось подобрать',
                           style: AppText.base(size: 23, color: AppColors.wineText, weight: FontWeight.w500)),
                       const SizedBox(height: 14),
-                      Text(_error ?? 'Учитываем повод, погоду и твои пожелания',
+                      Text(_error ?? 'Учитываем повод, сезон и вещи из гардероба',
                           textAlign: TextAlign.center, style: AppText.base(size: 13.5, color: AppColors.muted, height: 1.5)),
                       if (_error != null) ...[
                         const SizedBox(height: 18),
@@ -294,6 +363,100 @@ class _StylistLoadingScreenState extends State<StylistLoadingScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
               child: OutlineButton(label: 'Отменить подбор', height: 49, onTap: _cancel),
+            ),
+          ]),
+        ),
+      );
+}
+
+class _StylistResults extends StatefulWidget {
+  const _StylistResults({required this.outfits});
+  final List<Outfit> outfits;
+
+  @override
+  State<_StylistResults> createState() => _StylistResultsState();
+}
+
+class _StylistResultsState extends State<_StylistResults> {
+  final _pages = PageController();
+  int _index = 0;
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
+
+  void _move(int index) => _pages.animateToPage(
+        index,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: AppColors.bg,
+        body: SafeArea(
+          child: Column(children: [
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                Expanded(child: ScreenHeading(title: 'Подборка нарядов', subtitle: 'Вариант ${_index + 1} из ${widget.outfits.length}')),
+                Row(children: [
+                  IconButton(
+                    tooltip: 'Предыдущий вариант',
+                    onPressed: _index == 0 ? null : () => _move(_index - 1),
+                    icon: const Icon(Icons.chevron_left),
+                  ),
+                  IconButton(
+                    tooltip: 'Следующий вариант',
+                    onPressed: _index + 1 == widget.outfits.length ? null : () => _move(_index + 1),
+                    icon: const Icon(Icons.chevron_right),
+                  ),
+                ]),
+              ]),
+            ),
+            Expanded(
+              child: PageView.builder(
+                controller: _pages,
+                itemCount: widget.outfits.length,
+                onPageChanged: (index) => setState(() => _index = index),
+                itemBuilder: (_, index) {
+                  final outfit = widget.outfits[index];
+                  return ListView(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    children: [
+                      Center(child: OutfitVisual(outfit: outfit, height: 330)),
+                      const SizedBox(height: 12),
+                      Text(outfit.name, style: AppText.base(size: 24)),
+                      if (outfit.explanation case final explanation?) ...[
+                        const SizedBox(height: 8),
+                        Text(explanation, style: AppText.base(height: 1.4)),
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(20),
+              child: PrimaryButton(
+                label: widget.outfits[_index].previewOnly ? 'Готово' : 'Выбрать наряд',
+                onTap: () async {
+                  if (widget.outfits[_index].previewOnly) {
+                    Navigator.of(context).pop();
+                    return;
+                  }
+                  final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
+                    builder: (_) => AddOutfitScreen(
+                      existing: widget.outfits[_index],
+                      initialStep: 2,
+                      savingCandidate: true,
+                    ),
+                  ));
+                  if (saved == true && context.mounted) Navigator.of(context).pop();
+                },
+              ),
             ),
           ]),
         ),

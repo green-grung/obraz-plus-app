@@ -1,14 +1,18 @@
+import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../data/repository.dart' show ApiException;
 import '../models/models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/form_fields.dart';
+import '../widgets/photo_editing.dart';
 import 'appearance_screens.dart' show hexColor;
 
 enum _Phase { empty, processing, failed, done }
@@ -31,6 +35,8 @@ class _AddItemScreenState extends State<AddItemScreen> {
   ClothingItem? _draft; // вещь, созданная сервером после загрузки фото
   bool _saving = false;
   bool _cancelled = false;
+  bool _editingPhoto = false;
+  String? _photoError;
 
   // поля описания
   late final _name = TextEditingController(text: widget.existing?.name ?? '');
@@ -55,9 +61,24 @@ class _AddItemScreenState extends State<AddItemScreen> {
   }
 
   Future<void> _pick(ImageSource source) async {
-    final file = await ImagePicker().pickImage(source: source, maxWidth: 1600);
-    if (file == null) return;
-    _photo = PickedPhoto(await file.readAsBytes(), file.name);
+    try {
+      final file = await ImagePicker().pickImage(
+        source: source,
+        maxWidth: kIsWeb ? null : 1600,
+      );
+      if (file == null || !mounted) return;
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      _photo = PickedPhoto(bytes, file.name);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _photo = null;
+        _photoError = 'Не удалось открыть фото. Выбери другой файл.';
+        _phase = _Phase.failed;
+      });
+      return;
+    }
     await _process(removeBackground: true);
   }
 
@@ -66,7 +87,10 @@ class _AddItemScreenState extends State<AddItemScreen> {
     if (photo == null) return;
     final state = context.read<AppState>();
     final old = _draft;
-    setState(() => _phase = _Phase.processing);
+    setState(() {
+      _photoError = null;
+      _phase = _Phase.processing;
+    });
     try {
       final item = await state.uploadClothing(photo, removeBackground: removeBackground, isCancelled: () => _cancelled);
       if (old != null) await state.deleteClothing(old.id, silent: true);
@@ -75,8 +99,36 @@ class _AddItemScreenState extends State<AddItemScreen> {
         _draft = item;
         _phase = _Phase.done;
       });
+    } on ApiException catch (error) {
+      if (mounted) setState(() {
+        _photoError = error.message;
+        _phase = _Phase.failed;
+      });
+    } on TimeoutException {
+      if (mounted) setState(() {
+        _photoError = 'Сервер не ответил вовремя. Попробуй загрузить фото ещё раз.';
+        _phase = _Phase.failed;
+      });
     } catch (_) {
       if (mounted) setState(() => _phase = _Phase.failed);
+    }
+  }
+
+  Future<void> _editPhoto(PhotoEdit action) async {
+    final url = _current?.imageUrl;
+    if (url == null || _editingPhoto) return;
+    final brightness = action == PhotoEdit.brightness ? await pickBrightness(context) : 0.0;
+    if (!mounted || brightness == null) return;
+    setState(() => _editingPhoto = true);
+    try {
+      final result = await editPhoto(null, url, action, brightness: brightness);
+      if (!mounted) return;
+      _photo = result;
+      await _process(removeBackground: false);
+    } catch (_) {
+      if (mounted) context.read<AppState>().showToast('Не удалось изменить фото', 'Попробуй ещё раз');
+    } finally {
+      if (mounted) setState(() => _editingPhoto = false);
     }
   }
 
@@ -101,9 +153,8 @@ class _AddItemScreenState extends State<AddItemScreen> {
       ..styleTags = [..._tags]
       ..note = _note.text.trim().isEmpty ? null : _note.text.trim();
     try {
-      final saved = await state.saveClothing(item);
-      // при замене фото старую вещь удаляем: новая уже создана сервером
-      if (_isEdit && _draft != null) await state.deleteClothing(widget.existing!.id);
+      final saved = await state.saveClothing(item,
+          replacePhotoFor: _draft != null ? widget.existing?.id : null);
       _draft = null;
       state.showToast(_isEdit ? 'Изменения сохранены' : 'Вещь в гардеробе', saved.name);
       if (mounted) Navigator.pop(context, saved);
@@ -125,7 +176,7 @@ class _AddItemScreenState extends State<AddItemScreen> {
         backgroundColor: _step == 0 ? AppColors.creamAlt : AppColors.bg,
         body: SafeArea(
           child: Column(children: [
-            PillHeader(title: 'В гардероб', dark: true, arrowBack: true, onBack: () => Navigator.maybePop(context)),
+            PillHeader(title: _isEdit ? 'Редактировать вещь' : 'Новая вещь', dark: true, arrowBack: true, onBack: () => Navigator.maybePop(context)),
             StepTabs(step: _step, onStep: (s) => setState(() => _step = s == 1 && _phase != _Phase.done ? 0 : s)),
             Expanded(child: _step == 0 ? _photoStep() : _describeStep()),
           ]),
@@ -141,7 +192,7 @@ class _AddItemScreenState extends State<AddItemScreen> {
         ? PrimaryButton(
             label: 'Далее',
             icon: Icons.chevron_right,
-            onTap: _phase == _Phase.done ? () => setState(() => _step = 1) : null,
+            onTap: _phase == _Phase.done && !_editingPhoto ? () => setState(() => _step = 1) : null,
           )
         : PrimaryButton(label: 'Сохранить в гардероб', icon: Icons.check, busy: _saving, onTap: _save);
     return Container(
@@ -153,7 +204,7 @@ class _AddItemScreenState extends State<AddItemScreen> {
 
   // ---------- шаг 1 ----------
   Widget _photoStep() {
-    final busy = _phase == _Phase.processing;
+    final busy = _phase == _Phase.processing || _editingPhoto;
     final imageUrl = _current?.imageUrl;
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
@@ -182,7 +233,7 @@ class _AddItemScreenState extends State<AddItemScreen> {
             if (_phase == _Phase.empty)
               Text('Сфотографируй вещь\nили выбери фото из галереи',
                   textAlign: TextAlign.center, style: AppText.base(size: 13, color: AppColors.wine, height: 1.4))
-            else if (_photo != null || imageUrl != null)
+            else if (_phase != _Phase.failed && (_photo != null || imageUrl != null))
               Opacity(
                 opacity: _phase == _Phase.done ? 1 : 0.35,
                 child: Padding(
@@ -198,16 +249,20 @@ class _AddItemScreenState extends State<AddItemScreen> {
                 child: StatusCard(title: 'Удаляем фон', subtitle: 'Это может занять несколько секунд'),
               ),
             if (_phase == _Phase.failed)
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 26),
-                child: StatusCard(title: 'Не удалось удалить фон', subtitle: 'Попробуй ещё раз или продолжи с исходным фото', error: true),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 26),
+                child: StatusCard(
+                  title: _photoError == null ? 'Не удалось удалить фон' : 'Не удалось добавить фото',
+                  subtitle: _photoError ?? 'Попробуй ещё раз или продолжи с исходным фото',
+                  error: true,
+                ),
               ),
             if (_phase == _Phase.done && (_current?.backgroundRemoved ?? false))
               const Positioned(left: 14, bottom: 17, child: CheckBadge('Фон удалён автоматически')),
           ]),
         ),
         const SizedBox(height: 13),
-        if (_phase == _Phase.failed) ...[
+        if (_phase == _Phase.failed && _photoError == null && _photo != null) ...[
           PrimaryButton(label: 'Повторить обработку', onTap: () => _process(removeBackground: true)),
           const SizedBox(height: 10),
           OutlineButton(label: 'Продолжить с исходным фото', color: AppColors.creamAlt, onTap: () => _process(removeBackground: false)),
@@ -219,11 +274,11 @@ class _AddItemScreenState extends State<AddItemScreen> {
               Text('Редактировать фото', style: AppText.base(size: 15, color: AppColors.ink)),
               const SizedBox(height: 10),
               Row(children: [
-                Expanded(child: TileButton(icon: Icons.crop, label: 'Обрезать', onTap: () => showSoon(context, 'Обрезка'))),
+                Expanded(child: TileButton(icon: Icons.crop, label: 'Обрезать', onTap: busy ? null : () => _editPhoto(PhotoEdit.crop))),
                 const SizedBox(width: 7),
-                Expanded(child: TileButton(icon: Icons.rotate_left, label: 'Повернуть', onTap: () => showSoon(context, 'Поворот'))),
+                Expanded(child: TileButton(icon: Icons.rotate_left, label: 'Повернуть', onTap: busy ? null : () => _editPhoto(PhotoEdit.rotate))),
                 const SizedBox(width: 7),
-                Expanded(child: TileButton(icon: Icons.tune, label: 'Настроить', onTap: () => showSoon(context, 'Настройка фото'))),
+                Expanded(child: TileButton(icon: Icons.tune, label: 'Настроить', onTap: busy ? null : () => _editPhoto(PhotoEdit.brightness))),
               ]),
             ]),
           ),

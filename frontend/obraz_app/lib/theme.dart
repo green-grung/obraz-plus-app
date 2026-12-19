@@ -36,6 +36,14 @@ ThemeData buildTheme() {
   final textTheme = GoogleFonts.comfortaaTextTheme().apply(bodyColor: AppColors.text, displayColor: AppColors.ink);
   return ThemeData(
     useMaterial3: true,
+    pageTransitionsTheme: const PageTransitionsTheme(builders: {
+      TargetPlatform.android: _ScreenTransition(),
+      TargetPlatform.iOS: _ScreenTransition(),
+      TargetPlatform.macOS: _ScreenTransition(),
+      TargetPlatform.windows: _ScreenTransition(),
+      TargetPlatform.linux: _ScreenTransition(),
+      TargetPlatform.fuchsia: _ScreenTransition(),
+    }),
     scaffoldBackgroundColor: AppColors.bg,
     colorScheme: ColorScheme.fromSeed(
       seedColor: AppColors.rose,
@@ -52,4 +60,26 @@ ThemeData buildTheme() {
       selectionHandleColor: AppColors.rose,
     ),
   );
+}
+
+class _ScreenTransition extends PageTransitionsBuilder {
+  const _ScreenTransition();
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 260);
+
+  @override
+  Widget buildTransitions<T>(
+    PageRoute<T> route,
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+    Widget child,
+  ) {
+    if (MediaQuery.disableAnimationsOf(context)) return child;
+    return FadeTransition(
+      opacity: animation.drive(CurveTween(curve: Curves.easeInOut)),
+      child: child,
+    );
+  }
 }
