@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -16,6 +17,12 @@ import 'theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final onboardingSeen = !AppConfig.showDemoOnboarding && await OnboardingStorage.isSeen();
+  final signIn = kIsWeb ? Uri.base.queryParameters['signin'] : null;
+  final String? signInMessage = switch (signIn) {
+    'email' => 'Войди с почтой и паролем, которые указала при регистрации.',
+    'link-error' => 'Не удалось открыть ссылку из письма. Если почта уже подтверждена, войди.',
+    _ => null,
+  };
   final ObrazRepository repo = AppConfig.useMock
       ? MockRepository()
       : ApiRepository(baseUrl: AppConfig.apiBaseUrl, token: AppConfig.skipAuth ? AppConfig.apiToken : null);
@@ -35,20 +42,22 @@ Future<void> main() async {
         if (openProfile) state.bootstrap();
         return state;
       },
-      child: ObrazApp(onboardingSeen: onboardingSeen, openProfile: openProfile),
+      child: ObrazApp(onboardingSeen: onboardingSeen, openProfile: openProfile, signInMessage: signInMessage),
     ),
   );
 }
 
 class ObrazApp extends StatelessWidget {
-  const ObrazApp({super.key, this.onboardingSeen = false, this.openProfile = false});
+  const ObrazApp({super.key, this.onboardingSeen = false, this.openProfile = false, this.signInMessage});
 
   /// Онбординг уже показывали — сразу открываем регистрацию.
   final bool onboardingSeen;
   final bool openProfile;
+  final String? signInMessage;
 
   Widget get _home {
     if (openProfile) return const MainShell();
+    if (signInMessage != null) return LoginScreen(message: signInMessage);
     return onboardingSeen ? const RegisterScreen() : const OnboardingScreen();
   }
 

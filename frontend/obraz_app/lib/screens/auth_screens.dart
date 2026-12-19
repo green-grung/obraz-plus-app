@@ -61,7 +61,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
       if (!mounted) return;
       TextInput.finishAutofillContext();
       if (!active) {
-        setState(() => _error = 'Подтверди почту по ссылке из письма, затем нажми «У меня уже есть аккаунт».');
+        Navigator.of(context).pushReplacement(fadeRoute(LoginScreen(
+          initialEmail: _email.text.trim(),
+          message: 'Отправили письмо. Подтверди почту по ссылке, затем войди.',
+        )));
         return;
       }
       Navigator.of(context).pushReplacement(fadeRoute(const ColorTypeIntroScreen()));
@@ -98,13 +101,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
 /// Вход для тех, у кого уже есть аккаунт.
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({super.key, this.initialEmail = '', this.message});
+
+  final String initialEmail;
+  final String? message;
   @override
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
 class _LoginScreenState extends State<LoginScreen> {
-  final _email = TextEditingController();
+  late final _email = TextEditingController(text: widget.initialEmail);
   final _password = TextEditingController();
   bool _busy = false;
   String? _error;
@@ -143,7 +149,7 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) => _AuthLayout(
         title: 'С возвращением\nв Образ+',
-        text: 'Твой ИИ-стилист соскучился. Войди, чтобы продолжить собирать образы',
+        text: widget.message ?? 'Твой ИИ-стилист соскучился. Войди, чтобы продолжить собирать образы',
         error: _error,
         fields: [
           _AuthField(controller: _email, hint: 'Введи электронную почту', autofill: AutofillHints.email, keyboard: TextInputType.emailAddress),
