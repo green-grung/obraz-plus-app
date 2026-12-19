@@ -110,8 +110,10 @@ class _FabricRow extends StatelessWidget {
   final List<Fabric> fabrics;
   static const size = 50.0;
   @override
-  Widget build(BuildContext context) => Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  Widget build(BuildContext context) => Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        spacing: 8,
+        runSpacing: 12,
         children: [
           for (final f in fabrics)
             Column(children: [

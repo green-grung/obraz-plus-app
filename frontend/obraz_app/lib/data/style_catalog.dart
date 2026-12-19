@@ -1,6 +1,4 @@
-// Тексты для экранов «Цветотип» и «Тип по Кибби». Бэкенд отдаёт только коды
-// (`color_type`, `kibbe_type`) и палитру; описания живут на фронте и
-// выбираются по коду. Новый тип — новая запись в map.
+// Изображения для справочников и тексты для демонстрационного профиля.
 
 import '../models/models.dart';
 
@@ -54,6 +52,39 @@ class KibbeInfo {
 
 const _f = 'asset://assets/mock/fabrics';
 
+const _fabricsByName = <(String, String, String)>[
+  ('атлас', 'атлас', 'satin_crepe'),
+  ('креп', 'креп', 'satin_crepe'),
+  ('бархат', 'бархат', 'velvet'),
+  ('вискоз', 'вискоза', 'viscose'),
+  ('габардин', 'габардин', 'gabardine'),
+  ('деним', 'деним', 'denim'),
+  ('замш', 'замша', 'suede_leather'),
+  ('кож[аиуеой]', 'кожа', 'suede_leather'),
+  ('кашемир', 'кашемир', 'cashmere_knit'),
+  ('трикотаж', 'трикотаж', 'cashmere_knit'),
+  ('кружев', 'кружево', 'lace'),
+  ('л[её]н|льн', 'лён', 'linen'),
+  ('поплин', 'поплин', 'poplin'),
+  ('твид', 'твид', 'tweed'),
+  ('хлоп', 'хлопок', 'cotton'),
+  ('ш[её]лк|ш[её]лоч', 'шёлк', 'silk'),
+  ('шерст', 'шерсть', 'wool_angora'),
+  ('ангор', 'ангора', 'wool_angora'),
+  ('шифон', 'шифон', 'chiffon'),
+];
+
+List<Fabric> _fabricsFor(String advice) {
+  final matches = <(int, Fabric)>[];
+  for (final (pattern, label, file) in _fabricsByName) {
+    final match = RegExp(pattern, caseSensitive: false).firstMatch(advice);
+    if (match != null) matches.add((match.start, Fabric(label, '$_f/$file.jpg')));
+  }
+  matches.sort((first, second) => first.$1.compareTo(second.$1));
+  final images = <String>{};
+  return [for (final (_, fabric) in matches) if (images.add(fabric.image)) fabric];
+}
+
 const colorTypes = <String, ColorTypeInfo>{
   'deep_autumn': ColorTypeInfo(
     shortTitle: 'глубокая осень',
@@ -68,11 +99,10 @@ const colorTypes = <String, ColorTypeInfo>{
         title: 'Ткани',
         text: 'Палитра максимально раскрывается на плотных и фактурных материалах\nИдеально подойдут:',
         fabrics: [
-          Fabric('замша', '$_f/suede.png'),
-          Fabric('кожа', '$_f/leather.png'),
-          Fabric('твид', '$_f/tweed.png'),
-          Fabric('шерсть', '$_f/wool.png'),
-          Fabric('кашемир', '$_f/cashmere.png'),
+          Fabric('замша / кожа', '$_f/suede_leather.jpg'),
+          Fabric('твид', '$_f/tweed.jpg'),
+          Fabric('шерсть', '$_f/wool_angora.jpg'),
+          Fabric('кашемир', '$_f/cashmere_knit.jpg'),
         ],
       ),
       StyleTip(
@@ -84,6 +114,21 @@ const colorTypes = <String, ColorTypeInfo>{
 };
 
 const _c = 'asset://assets/mock/collage';
+
+const _collageSizes = {
+  'dramatic': 7,
+  'soft_dramatic': 7,
+  'flamboyant_natural': 7,
+  'natural': 7,
+  'soft_natural': 7,
+  'dramatic_classic': 7,
+  'classic': 7,
+  'soft_classic': 7,
+  'flamboyant_gamine': 7,
+  'gamine': 8,
+  'soft_gamine': 7,
+  'romantic': 7,
+};
 
 const kibbeTypes = <String, KibbeInfo>{
   'theatrical_romantic': KibbeInfo(
@@ -111,11 +156,11 @@ const kibbeTypes = <String, KibbeInfo>{
         title: 'Ткани',
         text: 'струящиеся, пластичные и визуально «роскошные», с мягким блеском\nИдеально подойдут:',
         fabrics: [
-          Fabric('шёлк', '$_f/silk.png'),
-          Fabric('шифон', '$_f/chiffon.png'),
-          Fabric('кружево', '$_f/lace.png'),
-          Fabric('бархат', '$_f/velvet.png'),
-          Fabric('кашемир', '$_f/cashmere2.png'),
+          Fabric('шёлк', '$_f/silk.jpg'),
+          Fabric('шифон', '$_f/chiffon.jpg'),
+          Fabric('кружево', '$_f/lace.jpg'),
+          Fabric('бархат', '$_f/velvet.jpg'),
+          Fabric('кашемир', '$_f/cashmere_knit.jpg'),
         ],
       ),
       StyleTip(
@@ -133,7 +178,12 @@ const kibbeTypes = <String, KibbeInfo>{
             'V-образный вырез), сборка, рюши, кружевная отделка, вышивка, баска и тонкие пояса',
       ),
     ],
-    collage: ['$_c/c1.jpg', '$_c/c2.jpg', '$_c/c3.jpg', '$_c/c4.jpg', '$_c/c5.jpg', '$_c/c6.jpg', '$_c/c7.jpg'],
+    collage: [
+      '$_c/theatrical_romantic_01.jpg', '$_c/theatrical_romantic_02.jpg',
+      '$_c/theatrical_romantic_03.jpg', '$_c/theatrical_romantic_04.jpg',
+      '$_c/theatrical_romantic_05.jpg', '$_c/theatrical_romantic_06.jpg',
+      '$_c/theatrical_romantic_07.jpg', '$_c/theatrical_romantic_08.jpg',
+    ],
   ),
 };
 
@@ -142,6 +192,7 @@ ColorTypeInfo? colorTypeInfo(AppearanceProfile? profile) {
   final data = profile?.colorDetails;
   if (data == null) return original;
   final title = data['title'] as String;
+  final fabricAdvice = data['fabric_advice'] as String;
   return ColorTypeInfo(
     shortTitle: original?.shortTitle ?? title.toLowerCase(),
     title: title,
@@ -149,8 +200,7 @@ ColorTypeInfo? colorTypeInfo(AppearanceProfile? profile) {
     avoidAccent: data['avoid_advice'] as String,
     avoidRest: '',
     tips: [
-      StyleTip(title: 'Ткани', text: data['fabric_advice'] as String,
-          fabrics: original?.tips.first.fabrics ?? const []),
+      StyleTip(title: 'Ткани', text: fabricAdvice, fabrics: _fabricsFor(fabricAdvice)),
       StyleTip(title: 'Аксессуары', text: data['accessory_advice'] as String),
     ],
   );
@@ -158,6 +208,7 @@ ColorTypeInfo? colorTypeInfo(AppearanceProfile? profile) {
 
 KibbeInfo? kibbeTypeInfo(AppearanceProfile? profile) {
   final original = kibbeTypes[profile?.kibbeType];
+  final code = profile?.kibbeType;
   final data = profile?.kibbeDetails;
   if (original != null || data == null) return original;
   final title = data['title'] as String;
@@ -171,8 +222,15 @@ KibbeInfo? kibbeTypeInfo(AppearanceProfile? profile) {
     rules: [
       for (final (key, label) in labels.entries.map((entry) => (entry.key, entry.value)))
         if (rules[key] case final String rule)
-          StyleTip(title: label, text: rule.replaceAll('● ', '\n• ')),
+          StyleTip(
+            title: label,
+            text: rule.replaceAll('● ', '\n• '),
+            fabrics: key == 'fabrics' ? _fabricsFor(rule) : const [],
+          ),
     ],
-    collage: const [],
+    collage: [
+      for (var i = 1; i <= (_collageSizes[code] ?? 0); i++)
+        '$_c/${code}_${i.toString().padLeft(2, '0')}.jpg',
+    ],
   );
 }
