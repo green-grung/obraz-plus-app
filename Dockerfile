@@ -7,8 +7,9 @@ ENV PATH="/opt/flutter/bin:$PATH" FLUTTER_SUPPRESS_ANALYTICS=true
 WORKDIR /build
 COPY frontend/obraz_app/ ./
 ARG OBRAZ_WEB_MODE=showcase
+# Flutter archives can contain owners outside the builder's user namespace.
 RUN if [ "$OBRAZ_WEB_MODE" = showcase ]; then skip_auth=true; analysis=false; else skip_auth=false; analysis=true; fi \
-    && flutter build web --no-wasm-dry-run --dart-define=USE_MOCK=false \
+    && TAR_OPTIONS=--no-same-owner flutter build web --no-wasm-dry-run --dart-define=USE_MOCK=false \
     --dart-define=SKIP_AUTH="$skip_auth" --dart-define=ENABLE_APPEARANCE_ANALYSIS="$analysis" \
     --dart-define=API_BASE_URL=/api/v1
 
