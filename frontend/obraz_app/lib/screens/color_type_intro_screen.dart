@@ -62,9 +62,12 @@ class _ColorTypeIntroScreenState extends State<ColorTypeIntroScreen> {
     });
     final state = context.read<AppState>();
     try {
-      final file = await ImagePicker().pickImage(source: source, maxWidth: 1600, maxHeight: 1600, imageQuality: 88);
+      final file = await ImagePicker().pickImage(source: source, requestFullMetadata: false);
       if (file == null || !mounted) return;
-      final task = await state.analyzeAppearance(PickedPhoto(await file.readAsBytes(), file.name));
+      final task = await state.analyzeAppearance(
+        PickedPhoto(await file.readAsBytes(), file.name),
+        fullLength: widget.fullLength,
+      );
       if (!mounted) return;
       if (task.status == TaskStatus.failed) {
         setState(() => _error = task.error ?? 'Анализ не удался. Попробуй другое фото.');
@@ -77,6 +80,8 @@ class _ColorTypeIntroScreenState extends State<ColorTypeIntroScreen> {
       }
       if (profile?.demo == true) {
         state.showToast('Пример анализа', 'Локальный профиль с демонстрационным результатом');
+      } else if (widget.fullLength) {
+        state.showToast('Тип по Кибби определён', 'Цветотип сохранён');
       } else {
         state.showToast('Профиль готов', profile?.kibbeType == null
             ? 'Цветотип определён. Для типа по Кибби нужно фото в полный рост.'
@@ -120,7 +125,13 @@ class _ColorTypeIntroScreenState extends State<ColorTypeIntroScreen> {
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
                     decoration: BoxDecoration(color: AppColors.cream, borderRadius: BorderRadius.circular(32)),
-                    child: const Column(children: [
+                    child: widget.fullLength ? const Column(children: [
+                      _Tip(icon: Icons.person_outline, accent: 'С головы до ног', text: 'оставь в кадре голову и стопы.'),
+                      Divider(height: 1, thickness: 1, color: AppColors.border),
+                      _Tip(icon: Icons.straighten_outlined, accent: 'Камера прямо', text: 'попроси снять с уровня талии.'),
+                      Divider(height: 1, thickness: 1, color: AppColors.border),
+                      _Tip(icon: Icons.checkroom_outlined, accent: 'Видимый силуэт', text: 'встань прямо в одежде, по которой видны пропорции.'),
+                    ]) : const Column(children: [
                       _Tip(icon: Icons.wb_sunny_outlined, accent: 'Дневной свет', text: 'лицом к окну, без жестких теней.'),
                       Divider(height: 1, thickness: 1, color: AppColors.border),
                       _Tip(icon: Icons.visibility_off_outlined, accent: 'Без фильтров и очков', text: 'нужны естественные оттенки.'),

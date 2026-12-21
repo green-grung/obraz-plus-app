@@ -134,8 +134,10 @@ class ApiRepository implements ObrazRepository {
   }
 
   @override
-  Future<AiTask> analyzeAppearance(PickedPhoto photo) async =>
-      AiTask.fromJson(await _upload('/appearance/analyze', photo) as Map<String, dynamic>);
+  Future<AiTask> analyzeAppearance(PickedPhoto photo, {bool fullLength = false}) async =>
+      AiTask.fromJson(await _upload('/appearance/analyze', photo, {
+        if (fullLength) 'mode': 'kibbe',
+      }) as Map<String, dynamic>);
 
   // --- гардероб ---
   @override
