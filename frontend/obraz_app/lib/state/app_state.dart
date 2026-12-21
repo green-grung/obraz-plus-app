@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/painting.dart' show PaintingBinding;
 
 import '../data/repository.dart';
 import '../models/models.dart';
@@ -58,6 +59,8 @@ class AppState extends ChangeNotifier {
   /// Забывает токен и очищает данные прошлого пользователя.
   Future<void> logout() async {
     await repo.logout();
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
     user = null;
     profile = null;
     items = [];
@@ -113,8 +116,8 @@ class AppState extends ChangeNotifier {
   /// Загружает фото и ждёт, пока ИИ удалит фон. Возвращает созданную вещь
   /// (черновик) или бросает исключение с текстом ошибки.
   Future<ClothingItem> uploadClothing(PickedPhoto photo,
-      {bool removeBackground = true, bool Function()? isCancelled}) async {
-    final task = await repo.uploadClothing(photo, removeBackground: removeBackground);
+      {bool removeBackground = true, bool backgroundRemoved = false, bool Function()? isCancelled}) async {
+    final task = await repo.uploadClothing(photo, removeBackground: removeBackground, backgroundRemoved: backgroundRemoved);
     final done = await waitForTask(repo, task, isCancelled: isCancelled);
     if (done.status == TaskStatus.failed) throw done.error ?? 'Ошибка обработки';
     return ClothingItem.fromJson(done.result as Map<String, dynamic>);

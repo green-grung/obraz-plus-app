@@ -28,7 +28,7 @@ class BottomNav extends StatelessWidget {
               selected: index == 0,
               onTap: () => onTap(0),
               tooltip: 'Профиль и настройки',
-              child: const ProfileGlyph(size: 30),
+              child: Transform.rotate(angle: -math.pi / 30, child: const ProfileGlyph(size: 37)),
             ),
           ),
           Positioned(
@@ -38,7 +38,7 @@ class BottomNav extends StatelessWidget {
               selected: index == 2,
               onTap: () => onTap(2),
               tooltip: 'Гардероб',
-              child: const HangerGlyph(size: 40),
+              child: Transform.rotate(angle: math.pi / 10, child: const HangerGlyph(size: 41)),
             ),
           ),
           Align(
@@ -54,7 +54,7 @@ class BottomNav extends StatelessWidget {
                     size: 100,
                     fill: AppColors.pink,
                     stroke: AppColors.rose,
-                    strokeWidth: 2.6,
+                    strokeWidth: 3,
                     rotation: math.pi / 4,
                     dotColor: AppColors.rose,
                     dotRadius: 10,
@@ -98,7 +98,7 @@ class _ArcPainter extends CustomPainter {
     final h = s.height;
     final path = Path()
       ..moveTo(0, h - 22)
-      ..quadraticBezierTo(s.width / 2, h - 102, s.width, h - 22)
+      ..quadraticBezierTo(s.width / 2, h - 105, s.width, h - 22)
       ..lineTo(s.width, h)
       ..lineTo(0, h)
       ..close();

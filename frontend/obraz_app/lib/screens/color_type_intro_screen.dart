@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../models/models.dart';
+import '../data/repository.dart' show ApiException;
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
@@ -12,16 +13,24 @@ import 'shell.dart';
 
 /// Шаг 5: подсказки к селфи и запуск анализа цветотипа.
 class ColorTypeIntroScreen extends StatefulWidget {
-  const ColorTypeIntroScreen({super.key});
+  const ColorTypeIntroScreen({super.key, this.fromHome = false, this.fullLength = false});
+
+  final bool fromHome;
+  final bool fullLength;
   @override
   State<ColorTypeIntroScreen> createState() => _ColorTypeIntroScreenState();
 }
 
 class _ColorTypeIntroScreenState extends State<ColorTypeIntroScreen> {
   bool _analyzing = false;
+  String? _error;
 
   void _openApp({bool addItem = false}) {
     final nav = Navigator.of(context);
+    if (widget.fromHome) {
+      nav.pop();
+      return;
+    }
     nav.pushAndRemoveUntil(fadeRoute(const MainShell()), (_) => false);
     if (addItem) nav.push(MaterialPageRoute(builder: (_) => const AddItemScreen()));
   }
@@ -47,25 +56,37 @@ class _ColorTypeIntroScreenState extends State<ColorTypeIntroScreen> {
   Future<void> _takePhoto() async {
     final source = await _chooseSource();
     if (source == null || !mounted) return;
-    final file = await ImagePicker().pickImage(source: source, maxWidth: 1600);
-    if (file == null || !mounted) return;
-    setState(() => _analyzing = true);
+    setState(() {
+      _analyzing = true;
+      _error = null;
+    });
     final state = context.read<AppState>();
     try {
+      final file = await ImagePicker().pickImage(source: source, maxWidth: 1600, maxHeight: 1600, imageQuality: 88);
+      if (file == null || !mounted) return;
       final task = await state.analyzeAppearance(PickedPhoto(await file.readAsBytes(), file.name));
       if (!mounted) return;
       if (task.status == TaskStatus.failed) {
-        showSoon(context, task.error ?? 'Анализ не удался');
+        setState(() => _error = task.error ?? 'Анализ не удался. Попробуй другое фото.');
         return;
       }
-      if (state.profile?.demo == true) {
-        state.showToast('Профиль сохранён', 'Цветотип и тип по Кибби доступны в профиле');
+      final profile = state.profile;
+      if (widget.fullLength && profile?.kibbeType == null) {
+        setState(() => _error = 'Тип по Кибби пока не определён. Попробуй фото в полный рост, где хорошо виден силуэт.');
+        return;
+      }
+      if (profile?.demo == true) {
+        state.showToast('Пример анализа', 'Локальный профиль с демонстрационным результатом');
       } else {
-        state.showToast('Профиль готов', 'Цветотип и тип по Кибби определены');
+        state.showToast('Профиль готов', profile?.kibbeType == null
+            ? 'Цветотип определён. Для типа по Кибби нужно фото в полный рост.'
+            : 'Цветотип и тип по Кибби определены');
       }
       _openApp();
+    } on ApiException catch (error) {
+      if (mounted) setState(() => _error = error.message);
     } catch (_) {
-      if (mounted) showSoon(context, 'Анализ не удался. Попробуй другое фото');
+      if (mounted) setState(() => _error = 'Не удалось прочитать фото или получить результат. Попробуй другое фото.');
     } finally {
       if (mounted) setState(() => _analyzing = false);
     }
@@ -76,15 +97,24 @@ class _ColorTypeIntroScreenState extends State<ColorTypeIntroScreen> {
         backgroundColor: AppColors.bg,
         body: SafeArea(
           child: Column(children: [
-            const OnboardingHeader(),
+            if (widget.fromHome)
+              const ScreenHeading(title: 'Анализ внешности')
+            else
+              const OnboardingHeader(),
             Expanded(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(20, 40, 20, 16),
                 child: Column(children: [
-                  const OnboardingTitle(
-                    title: 'Теперь давай узнаем твой цветотип',
-                    text: 'Сделай фото при дневном свете для точного анализа лица:',
+                  OnboardingTitle(
+                    title: widget.fullLength ? 'Определим тип по Кибби' : 'Теперь давай узнаем твой цветотип',
+                    text: widget.fullLength
+                        ? 'Выбери фото в полный рост при дневном свете, где хорошо виден силуэт.'
+                        : 'Сделай фото при дневном свете для точного анализа лица:',
                   ),
+                  if (_error case final error?) ...[
+                    const SizedBox(height: 12),
+                    Text(error, style: AppText.base(color: AppColors.wine)),
+                  ],
                   const SizedBox(height: 26),
                   Container(
                     width: double.infinity,
@@ -108,7 +138,7 @@ class _ColorTypeIntroScreenState extends State<ColorTypeIntroScreen> {
               busy: _analyzing,
               onTap: _takePhoto,
               footer: UnderlineLink(
-                label: 'Пропустить и добавить вещи',
+                label: widget.fromHome ? 'Вернуться на главную' : 'Пропустить и добавить вещи',
                 onTap: _analyzing ? null : () => _openApp(addItem: true),
               ),
             ),

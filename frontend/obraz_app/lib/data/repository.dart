@@ -23,7 +23,8 @@ abstract class ObrazRepository {
   // --- гардероб ---
   Future<List<ClothingItem>> getWardrobe(); // GET /wardrobe
   /// POST /wardrobe (photo) → задача; result — созданная вещь.
-  Future<AiTask> uploadClothing(PickedPhoto photo, {bool removeBackground = true});
+  Future<AiTask> uploadClothing(PickedPhoto photo, {bool removeBackground = true, bool backgroundRemoved = false});
+  Future<PickedPhoto> cutoutPhoto(PickedPhoto photo);
   Future<ClothingItem> updateClothing(String id, Map<String, dynamic> patch); // PATCH /wardrobe/{id}
   Future<void> deleteClothing(String id); // DELETE /wardrobe/{id}
 
