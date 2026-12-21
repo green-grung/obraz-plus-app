@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -20,9 +19,10 @@ enum _Phase { empty, processing, failed, done }
 /// «В гардероб»: шаг 1 — фото (удаление фона ИИ), шаг 2 — описание.
 /// С [existing] работает как редактирование вещи.
 class AddItemScreen extends StatefulWidget {
-  const AddItemScreen({super.key, this.existing, this.initialStep = 0});
+  const AddItemScreen({super.key, this.existing, this.initialStep = 0, this.initialCategory});
   final ClothingItem? existing;
   final int initialStep;
+  final ClothingCategory? initialCategory;
 
   @override
   State<AddItemScreen> createState() => _AddItemScreenState();
@@ -36,12 +36,15 @@ class _AddItemScreenState extends State<AddItemScreen> {
   bool _saving = false;
   bool _cancelled = false;
   bool _editingPhoto = false;
+  bool _edited = false;
+  bool _cutout = false;
+  bool _removingBackground = false;
   String? _photoError;
 
   // поля описания
   late final _name = TextEditingController(text: widget.existing?.name ?? '');
   late final _note = TextEditingController(text: widget.existing?.note ?? '');
-  late ClothingCategory _category = widget.existing?.category ?? ClothingCategory.top;
+  late ClothingCategory _category = widget.existing?.category ?? widget.initialCategory ?? ClothingCategory.top;
   late String? _kind = widget.existing?.kind;
   late NamedColor? _color = NamedColor.byName(widget.existing?.colorName) ??
       (widget.existing?.colorName != null ? NamedColor(widget.existing!.colorName!, widget.existing!.colorHex ?? '#CCCCCC') : null);
@@ -64,12 +67,16 @@ class _AddItemScreenState extends State<AddItemScreen> {
     try {
       final file = await ImagePicker().pickImage(
         source: source,
-        maxWidth: kIsWeb ? null : 1600,
+        maxWidth: 1600,
+        maxHeight: 1600,
+        imageQuality: 88,
       );
       if (file == null || !mounted) return;
       final bytes = await file.readAsBytes();
       if (!mounted) return;
       _photo = PickedPhoto(bytes, file.name);
+      _edited = false;
+      _cutout = false;
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -89,14 +96,20 @@ class _AddItemScreenState extends State<AddItemScreen> {
     final old = _draft;
     setState(() {
       _photoError = null;
+      _removingBackground = removeBackground;
       _phase = _Phase.processing;
     });
     try {
       final item = await state.uploadClothing(photo, removeBackground: removeBackground, isCancelled: () => _cancelled);
+      if (!mounted) {
+        await state.deleteClothing(item.id, silent: true);
+        return;
+      }
       if (old != null) await state.deleteClothing(old.id, silent: true);
       if (!mounted) return;
       setState(() {
         _draft = item;
+        _cutout = item.backgroundRemoved;
         _phase = _Phase.done;
       });
     } on ApiException catch (error) {
@@ -117,14 +130,15 @@ class _AddItemScreenState extends State<AddItemScreen> {
   Future<void> _editPhoto(PhotoEdit action) async {
     final url = _current?.imageUrl;
     if (url == null || _editingPhoto) return;
-    final brightness = action == PhotoEdit.brightness ? await pickBrightness(context) : 0.0;
-    if (!mounted || brightness == null) return;
     setState(() => _editingPhoto = true);
     try {
-      final result = await editPhoto(null, url, action, brightness: brightness);
-      if (!mounted) return;
-      _photo = result;
-      await _process(removeBackground: false);
+      final result = await editPhoto(context, _edited ? _photo : null, url, action);
+      if (!mounted || result == null) return;
+      setState(() {
+        _photo = result;
+        _edited = true;
+        _cutout = _current?.backgroundRemoved ?? false;
+      });
     } catch (_) {
       if (mounted) context.read<AppState>().showToast('Не удалось изменить фото', 'Попробуй ещё раз');
     } finally {
@@ -142,7 +156,16 @@ class _AddItemScreenState extends State<AddItemScreen> {
     if (base == null) return;
     final state = context.read<AppState>();
     setState(() => _saving = true);
-    final item = ClothingItem.fromJson(base.toJson())
+    try {
+      var draft = base;
+      if (_edited && _photo != null) {
+        final previous = _draft;
+        draft = await state.uploadClothing(_photo!, removeBackground: false, backgroundRemoved: _cutout);
+        _draft = draft;
+        _edited = false;
+        if (previous != null) await state.deleteClothing(previous.id, silent: true);
+      }
+      final item = ClothingItem.fromJson(draft.toJson())
       ..name = _name.text.trim().isEmpty ? (_kind ?? _category.label) : _name.text.trim()
       ..category = _category
       ..kind = _kind
@@ -152,7 +175,6 @@ class _AddItemScreenState extends State<AddItemScreen> {
       ..seasons = {..._seasons}
       ..styleTags = [..._tags]
       ..note = _note.text.trim().isEmpty ? null : _note.text.trim();
-    try {
       final saved = await state.saveClothing(item,
           replacePhotoFor: _draft != null ? widget.existing?.id : null);
       _draft = null;
@@ -173,7 +195,7 @@ class _AddItemScreenState extends State<AddItemScreen> {
         if (didPop && result == null) _discardDraft();
       },
       child: Scaffold(
-        backgroundColor: _step == 0 ? AppColors.creamAlt : AppColors.bg,
+        backgroundColor: AppColors.bg,
         body: SafeArea(
           child: Column(children: [
             PillHeader(title: _isEdit ? 'Редактировать вещь' : 'Новая вещь', dark: true, arrowBack: true, onBack: () => Navigator.maybePop(context)),
@@ -238,15 +260,15 @@ class _AddItemScreenState extends State<AddItemScreen> {
                 opacity: _phase == _Phase.done ? 1 : 0.35,
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(40, 34, 40, 38),
-                  child: _phase == _Phase.done && imageUrl != null
+                  child: _phase == _Phase.done && imageUrl != null && !_edited
                       ? AppImage(imageUrl)
                       : Image.memory(_photoBytes(), fit: BoxFit.contain),
                 ),
               ),
             if (_phase == _Phase.processing)
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 32),
-                child: StatusCard(title: 'Удаляем фон', subtitle: 'Это может занять несколько секунд'),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 32),
+                child: StatusCard(title: _removingBackground ? 'Удаляем фон' : 'Загружаем фото', subtitle: 'Это может занять несколько секунд'),
               ),
             if (_phase == _Phase.failed)
               Padding(
@@ -262,7 +284,7 @@ class _AddItemScreenState extends State<AddItemScreen> {
           ]),
         ),
         const SizedBox(height: 13),
-        if (_phase == _Phase.failed && _photoError == null && _photo != null) ...[
+        if (_phase == _Phase.failed && _photo != null) ...[
           PrimaryButton(label: 'Повторить обработку', onTap: () => _process(removeBackground: true)),
           const SizedBox(height: 10),
           OutlineButton(label: 'Продолжить с исходным фото', color: AppColors.creamAlt, onTap: () => _process(removeBackground: false)),

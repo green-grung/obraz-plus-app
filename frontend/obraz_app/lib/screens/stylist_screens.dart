@@ -90,8 +90,11 @@ class _StylistFormScreenState extends State<StylistFormScreen> {
 
   Future<void> _editInstructions() async {
     var instructions = _instructions ?? '';
-    var colorType = _useColorType;
-    var kibbe = _useKibbe;
+    final profile = context.read<AppState>().profile;
+    final hasColorType = profile?.colorType != null;
+    final hasKibbe = profile?.kibbeType != null;
+    var colorType = hasColorType && _useColorType;
+    var kibbe = hasKibbe && _useKibbe;
     final result = await showModalBottomSheet<(bool, bool, String)>(
       context: context,
       isScrollControlled: true,
@@ -107,13 +110,15 @@ class _StylistFormScreenState extends State<StylistFormScreen> {
                 title: const Text('Подобрать с учётом цветотипа'),
                 contentPadding: EdgeInsets.zero,
                 value: colorType,
-                onChanged: (value) => update(() => colorType = value ?? false),
+                subtitle: hasColorType ? null : const Text('Сначала определи цветотип'),
+                onChanged: hasColorType ? (value) => update(() => colorType = value ?? false) : null,
               ),
               CheckboxListTile(
                 title: const Text('Подобрать с учётом типа по Кибби'),
                 contentPadding: EdgeInsets.zero,
                 value: kibbe,
-                onChanged: (value) => update(() => kibbe = value ?? false),
+                subtitle: hasKibbe ? null : const Text('Сначала определи тип по Кибби'),
+                onChanged: hasKibbe ? (value) => update(() => kibbe = value ?? false) : null,
               ),
               const SizedBox(height: 8),
               TextFormField(
@@ -142,6 +147,7 @@ class _StylistFormScreenState extends State<StylistFormScreen> {
   }
 
   void _submit() {
+    final profile = context.read<AppState>().profile;
     final req = OutfitRequest(
       occasion: _occasion,
       season: _season,
@@ -149,8 +155,8 @@ class _StylistFormScreenState extends State<StylistFormScreen> {
       atmosphere: _atmosphere,
       itemIds: List.of(_itemIds),
       instructions: _instructions,
-      useColorType: _useColorType,
-      useKibbe: _useKibbe,
+      useColorType: profile?.colorType != null && _useColorType,
+      useKibbe: profile?.kibbeType != null && _useKibbe,
     );
     Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => StylistLoadingScreen(request: req)));
   }

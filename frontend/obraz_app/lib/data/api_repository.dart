@@ -58,16 +58,19 @@ class ApiRepository implements ObrazRepository {
     return _decode(result);
   }
 
-  Future<dynamic> _upload(String path, PickedPhoto photo, [Map<String, String> fields = const {}]) async {
-    final response = await _request(() {
+  Future<http.Response> _uploadBytes(String path, PickedPhoto photo, [Map<String, String> fields = const {}]) => _request(() {
       final req = http.MultipartRequest('POST', _u(path))
         ..headers.addAll(_headers)
         ..fields.addAll(fields)
         ..files.add(http.MultipartFile.fromBytes('photo', photo.bytes, filename: photo.filename));
-      return _http.send(req).then(http.Response.fromStream).timeout(const Duration(seconds: 30));
+      final timeout = path == '/appearance/analyze' || path.startsWith('/outfits/')
+          ? const Duration(seconds: 155)
+          : const Duration(seconds: 30);
+      return _http.send(req).then(http.Response.fromStream).timeout(timeout);
     });
-    return _decode(response);
-  }
+
+  Future<dynamic> _upload(String path, PickedPhoto photo, [Map<String, String> fields = const {}]) async =>
+      _decode(await _uploadBytes(path, photo, fields));
 
   // --- auth ---
   @override
@@ -141,8 +144,18 @@ class ApiRepository implements ObrazRepository {
       .toList();
 
   @override
-  Future<AiTask> uploadClothing(PickedPhoto photo, {bool removeBackground = true}) async => AiTask.fromJson(
-      await _upload('/wardrobe', photo, {'remove_background': '$removeBackground'}) as Map<String, dynamic>);
+  Future<AiTask> uploadClothing(PickedPhoto photo, {bool removeBackground = true, bool backgroundRemoved = false}) async =>
+      AiTask.fromJson(await _upload('/wardrobe', photo, {
+        'remove_background': '$removeBackground',
+        'background_removed': '$backgroundRemoved',
+      }) as Map<String, dynamic>);
+
+  @override
+  Future<PickedPhoto> cutoutPhoto(PickedPhoto photo) async {
+    final result = await _uploadBytes('/photos/cutout', photo);
+    if (result.statusCode >= 400) _decode(result);
+    return PickedPhoto(result.bodyBytes, 'cutout.png');
+  }
 
   @override
   Future<ClothingItem> updateClothing(String id, Map<String, dynamic> patch) async =>

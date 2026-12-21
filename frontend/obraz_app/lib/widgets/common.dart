@@ -6,11 +6,12 @@ import 'shapes.dart';
 
 /// Картинка по image_url: `asset://`, `mem://` (mock) или http(s).
 class AppImage extends StatelessWidget {
-  const AppImage(this.url, {super.key, this.fit = BoxFit.contain, this.width, this.height});
+  const AppImage(this.url, {super.key, this.fit = BoxFit.contain, this.width, this.height, this.preview = false});
   final String url;
   final BoxFit fit;
   final double? width;
   final double? height;
+  final bool preview;
 
   @override
   Widget build(BuildContext context) {
@@ -25,7 +26,15 @@ class AppImage extends StatelessWidget {
       return Image.memory(bytes, fit: fit, width: width, height: height, errorBuilder: fallback);
     }
     if (url.isEmpty) return fallback(context, 'empty', null);
-    return Image.network(url, fit: fit, width: width, height: height, errorBuilder: fallback);
+    final src = preview && url.startsWith('/media/') ? '$url?preview=true' : url;
+    return Image.network(src, fit: fit, width: width, height: height, errorBuilder: fallback,
+      frameBuilder: (context, child, frame, synchronous) {
+        if (synchronous || frame != null) return child;
+        return const Center(child: SizedBox.square(
+          dimension: 18, child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.rose),
+        ));
+      },
+    );
   }
 }
 
@@ -480,7 +489,7 @@ class ItemTile extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              Padding(padding: const EdgeInsets.all(6), child: AppImage(imageUrl)),
+              Padding(padding: const EdgeInsets.all(6), child: AppImage(imageUrl, preview: true)),
               if (selected) const Positioned(top: 6, right: 6, child: SelectMark()),
             ],
           ),

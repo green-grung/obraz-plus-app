@@ -17,7 +17,7 @@ FROM python:3.13-slim-bookworm
 WORKDIR /app
 COPY backend/requirements.txt ./requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt
-COPY backend/local_app.py backend/seed_demo.py backend/stylist_ai.py backend/supabase_auth.py ./backend/
+COPY backend/local_app.py backend/seed_demo.py backend/stylist_ai.py backend/supabase_auth.py backend/photo_processing.py ./backend/
 COPY backend/demo_assets/ ./backend/demo_assets/
 COPY supabase/migrations/ ./supabase/migrations/
 COPY --from=web-build /build/build/web/ ./web/

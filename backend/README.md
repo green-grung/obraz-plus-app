@@ -59,7 +59,8 @@ backend/.venv/bin/uvicorn backend.local_app:app --host 127.0.0.1 --port 8766
 - `OBRAZ_DATABASE_URL` — подключение к PostgreSQL с SSL.
 - `SUPABASE_URL` — адрес того же Supabase-проекта, например `https://<project-ref>.supabase.co`.
 - `SUPABASE_PUBLISHABLE_KEY` — публикуемый ключ Supabase из панели проекта.
-- `GEMINI_API_KEY` — серверный ключ со страницы [Google AI Studio](https://aistudio.google.com/apikey).
+- `YANDEX_API_KEY` и `YANDEX_FOLDER_ID` — ключ сервиса и идентификатор его каталога в [Yandex AI Studio](https://yandex.cloud/ru/docs/ai-studio/operations/generation/multimodels-request).
+- `GEMINI_API_KEY` — серверный ключ [Google AI Studio](https://aistudio.google.com/apikey), если для анализа используется Gemini.
 
 В настройках Supabase Auth включите Email и укажите адрес опубликованного приложения в Site URL. Оставьте подтверждение почты, если нужен вход с подтверждённых адресов. Для теста на адресах участников проекта можно использовать встроенную отправку писем. Для регистрации адресов вне команды настройте [свой SMTP](https://supabase.com/docs/guides/auth/auth-smtp).
 
@@ -67,11 +68,17 @@ FastAPI проверяет токен в Supabase Auth, создаёт проф�
 
 Для общего редактируемого демо без личной регистрации используйте сборку `editable` и окружение `OBRAZ_PUBLIC_DEMO=0`, `OBRAZ_EDITABLE_DEMO=1`, отдельный случайный `OBRAZ_LOCAL_TOKEN` и пароль для `madina@obraz.local` в `OBRAZ_DEMO_PASSWORD`.
 
-## Справочник и Gemini
+## Справочник и анализ фотографий
 
 Миграция `20261218000100_style_catalog_and_reviews.sql` создаёт `style_color_types` и `style_kibbe_types`. В ней 12 записей из «Цветотипы.pdf», 12 записей из «Типы по Кибби.pdf» и «Театральный романтик» из каталога приложения. В таблицах можно редактировать названия, описания, палитры и советы через редактор PostgreSQL. Flutter получает справочник для текущего профиля через `GET /api/v1/appearance`. Исходные изображения тканей и коллажа для профиля Мадины входят в сборку отдельно от текстов.
 
-Задайте серверу `GEMINI_API_KEY` и при необходимости `GEMINI_MODEL`. Gemini ранжирует допустимые сочетания из гардероба, оценивает сохранённые вручную наряды и предлагает цветотип по фото. Оценка хранится с источником, баллом от 0 до 5, одним плюсом и одним предложением по улучшению. Для одного селфи без полного силуэта модель может оставить тип по Кибби пустым. При отсутствии ключа подбор использует локальные правила, оценка вещей подписана «Оценка по правилам», а профиль Мадины берётся из справочника.
+Сервер использует Yandex AI Studio, когда заданы `YANDEX_API_KEY` и `YANDEX_FOLDER_ID`. Модель по умолчанию — `qwen3.6-35b-a3b`, её можно изменить через `YANDEX_MODEL`. Если Яндекс не настроен, сервер использует `GEMINI_API_KEY` и при необходимости `GEMINI_MODEL`. Модель ранжирует сочетания из гардероба, оценивает наряды и предлагает цветотип по фото. Для селфи без полного силуэта тип по Кибби может остаться пустым. Без настроенного провайдера подбор и оценка используют локальные правила, а локальная витрина показывает пример анализа.
+
+Для общего доступа через Cloudflare Workers AI создайте токен в [Workers AI](https://developers.cloudflare.com/workers-ai/get-started/rest-api/) и укажите `CLOUDFLARE_ACCOUNT_ID` и `CLOUDFLARE_API_TOKEN` в окружении FastAPI или Render. Перед первым использованием владельцу аккаунта нужно принять [условия модели Llama 3.2 11B Vision](https://developers.cloudflare.com/workers-ai/models/llama-3.2-11b-vision-instruct/) и отправить подтверждение командой из инструкции Cloudflare. Фото отправляются в API Cloudflare с сервера FastAPI. На Workers Free действует [суточная квота](https://developers.cloudflare.com/workers-ai/platform/pricing/). Настройки Cloudflare имеют приоритет над локальным Ollama, Yandex и Gemini.
+
+Для анализа без облачного ключа запустите [Ollama](https://ollama.com/) на том же компьютере, загрузите `qwen3-vl:2b-instruct` и запустите FastAPI с `OLLAMA_MODEL=qwen3-vl:2b-instruct`. При необходимости укажите порт через `OBRAZ_OLLAMA_PORT` (по умолчанию `11434`).
+
+Для подключения отдельного сервера Ollama укажите в Render его HTTPS-адрес без пути в `OBRAZ_MODEL_URL` и секрет шлюза в `OBRAZ_MODEL_TOKEN`. Эта настройка имеет приоритет над остальными провайдерами.
 
 Чтобы редактировать профиль Мадины локально, запустите FastAPI с `OBRAZ_EDITABLE_DEMO=1` и локальным токеном, используя уже заполненную базу и каталог фото витрины. Уберите `OBRAZ_PUBLIC_DEMO` и пересоберите Flutter с `API_TOKEN` как в разделе локального запуска. Изменения сохраняются в отдельной базе витрины.
 

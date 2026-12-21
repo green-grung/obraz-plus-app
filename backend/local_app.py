@@ -11,7 +11,7 @@ from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 import psycopg
-from fastapi import APIRouter, Depends, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -21,7 +21,7 @@ from psycopg.types.json import Jsonb
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.concurrency import run_in_threadpool
 
-from backend import stylist_ai, supabase_auth
+from backend import photo_processing, stylist_ai, supabase_auth
 
 PUBLIC_DEMO = os.environ.get("OBRAZ_PUBLIC_DEMO") == "1" and not supabase_auth.ACCOUNTS
 EDITABLE_DEMO = os.environ.get("OBRAZ_EDITABLE_DEMO") == "1" and not supabase_auth.ACCOUNTS
@@ -106,6 +106,12 @@ def ensure_style_catalog(db):
         if row["catalog"] is None:
             migration = Path(__file__).resolve().parents[1] / "supabase" / "migrations" / "20261218000100_style_catalog_and_reviews.sql"
             db.execute(migration.read_text(encoding="utf-8"), prepare=False)
+        if not db.execute(
+            "select 1 from information_schema.columns where table_schema = 'public' "
+            "and table_name = 'outfits' and column_name = 'layout'"
+        ).fetchone():
+            migration = Path(__file__).resolve().parents[1] / "supabase" / "migrations" / "20261221000100_outfit_layout.sql"
+            db.execute(migration.read_text(encoding="utf-8"), prepare=False)
 
 
 @asynccontextmanager
@@ -159,7 +165,7 @@ async def authorize_media(request: Request):
     token = request.cookies.get(ACCESS_COOKIE)
     if not token:
         raise HTTPException(401, "Войди в аккаунт.")
-    context_token = ACCOUNT.set(await run_in_threadpool(verify_account, token))
+    context_token = ACCOUNT.set(await run_in_threadpool(supabase_auth.get_account, token))
     try:
         yield
     finally:
@@ -192,6 +198,13 @@ class ClothingDescription(BaseModel):
     replacement_id: UUID | None = None
 
 
+class OutfitPart(BaseModel):
+    x: float = Field(ge=-1, le=1)
+    y: float = Field(ge=-1, le=1)
+    scale: float = Field(ge=0.25, le=3)
+    rotation: float = Field(ge=-7, le=7)
+
+
 class OutfitDescription(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
@@ -204,6 +217,7 @@ class OutfitDescription(BaseModel):
     favorite: bool = False
     candidate_id: UUID | None = None
     image_url: None = None
+    layout: dict[UUID, OutfitPart] | None = Field(default=None, max_length=15)
 
 
 class GenerationInput(BaseModel):
@@ -409,8 +423,11 @@ def analyze_appearance(photo: Annotated[UploadFile, File()]):
             result = stylist_ai.generate_json(
                 "Предложи цветотип только из справочника для консультации по одежде. "
                 "Тип Кибби указывай только при видимом целиком силуэте, иначе верни null. "
-                "Верни только коды. Не делай выводов о личности, происхождении или здоровье.",
-                {"color_types": {code: row["description"] for code, row in colors.items()}, "kibbe_types": types},
+                "В поле color_type верни один код цветотипа строкой. "
+                "В поле kibbe_type верни один код Кибби строкой или null. "
+                "Не делай выводов о личности, происхождении или здоровье.",
+                {"available_colors": {code: row["description"] for code, row in colors.items()},
+                 "available_kibbe_types": types},
                 stylist_ai.AppearanceChoice, photo=(content, mime),
             )
             if result is None or result.color_type not in colors or (
@@ -424,7 +441,7 @@ def analyze_appearance(photo: Annotated[UploadFile, File()]):
                    (user_id, color_type, kibbe_type, palette, demo)
                values (%s, %s, %s, %s, %s)
                on conflict (user_id) do update set
-                   color_type = excluded.color_type, kibbe_type = excluded.kibbe_type,
+                   color_type = excluded.color_type, kibbe_type = coalesce(excluded.kibbe_type, appearance_profiles.kibbe_type),
                    palette = excluded.palette, demo = excluded.demo, updated_at = now()""",
             (current_user_id(), profile["color_type"], profile["kibbe_type"], Jsonb(profile["palette"]), profile["demo"]),
         )
@@ -460,6 +477,19 @@ def read_photo(photo):
     if len(data) > MAX_PHOTO_BYTES:
         raise HTTPException(413, "Размер фото должен быть не больше 10 МБ")
     return data, photo_extension(data)
+
+
+@api.post("/photos/cutout")
+def cutout_photo(photo: Annotated[UploadFile, File()]):
+    data, _ = read_photo(photo)
+    return Response(content=cutout_bytes(data), media_type="image/png")
+
+
+def cutout_bytes(data):
+    try:
+        return photo_processing.remove_background(data)
+    except photo_processing.CutoutError as error:
+        raise HTTPException(422, str(error)) from error
 
 
 def store_photo(db, key, data):
@@ -510,8 +540,15 @@ def upload_avatar(photo: Annotated[UploadFile, File()]):
 
 
 @api.post("/wardrobe", status_code=202)
-def upload_clothing(photo: Annotated[UploadFile, File()]):
+def upload_clothing(
+    photo: Annotated[UploadFile, File()],
+    remove_background: Annotated[bool, Form()] = False,
+    background_removed: Annotated[bool, Form()] = False,
+):
     data, extension = read_photo(photo)
+    if remove_background:
+        data, extension = cutout_bytes(data), "png"
+        background_removed = True
     item_id = uuid4()
     key = f"{item_id}.{extension}"
     path = PHOTO_DIR / key
@@ -519,8 +556,8 @@ def upload_clothing(photo: Annotated[UploadFile, File()]):
         with connect() as db:
             store_photo(db, key, data)
             db.execute(
-                "insert into public.clothing_items (id, user_id, image_key) values (%s, %s, %s)",
-                (item_id, current_user_id(), key),
+                "insert into public.clothing_items (id, user_id, image_key, background_removed) values (%s, %s, %s, %s)",
+                (item_id, current_user_id(), key, background_removed),
             )
             task = completed_job(db, "clothing_photo", {"item_id": str(item_id)}, get_item(db, item_id))
     except Exception:
@@ -614,7 +651,7 @@ def delete_clothing(item_id: UUID):
 def get_outfit(db, outfit_id, *, required=True):
     row = db.execute(
         """select id, name, request_id, explanation, occasion, seasons::text[] as seasons,
-                  tags, note, favorite, image_key, created_at, review
+                  tags, note, favorite, image_key, created_at, review, layout
            from public.outfits where id = %s and user_id = %s""",
         (outfit_id, current_user_id()),
     ).fetchone()
@@ -695,13 +732,15 @@ def write_outfit(db, outfit_id, description, *, publish):
                seasons = %(seasons)s::public.season[],
                tags = case when request_id is not null then array_append(array_remove(%(tags)s::text[], %(stylist_tag)s), %(stylist_tag)s)
                            else array_remove(%(tags)s::text[], %(stylist_tag)s) end,
-               note = %(note)s,
+               note = %(note)s, layout = coalesce(%(layout)s::jsonb, layout),
                favorite = %(favorite)s, image_key = case when %(remove_photo)s then null else image_key end,
                state = case when %(publish)s then 'saved'::public.outfit_state else state end,
                saved_at = case when %(publish)s then coalesce(saved_at, now()) else saved_at end
            where id = %(id)s and user_id = %(user_id)s""",
         {**description.model_dump(), "id": outfit_id, "user_id": current_user_id(), "publish": publish,
-         "remove_photo": "image_url" in description.model_fields_set, "stylist_tag": STYLIST_TAG},
+         "remove_photo": "image_url" in description.model_fields_set, "stylist_tag": STYLIST_TAG,
+         "layout": Jsonb({str(item_id): part.model_dump() for item_id, part in description.layout.items()
+                          if item_id in description.item_ids}) if description.layout is not None else None},
     )
     replace_items(db, outfit_id, description.item_ids)
     return get_outfit(db, outfit_id)
@@ -780,21 +819,22 @@ def review_saved_outfit(db, outfit_id, *, allow_ai=True):
                 photo = (data, mime)
         review = stylist_ai.generate_json(
             "Оцени только сочетание одежды, не внешность человека. Поставь от 0 до 5 с одним главным "
-            "плюсом и одним конкретным улучшением, на русском. Учитывай доступную палитру и правила силуэта.",
+            "плюсом и одним конкретным улучшением. Пиши по-русски, как стилист в личном разговоре, без заголовков. "
+            "Не делай выводов по деталям, которых не видно. Учитывай доступную палитру и правила силуэта.",
             {"occasion": outfit["occasion"], "seasons": outfit["seasons"],
              "items": [outfit_item_summary(item) for item in outfit["items"]], "profile": profile},
             stylist_ai.OutfitReview, photo=photo,
         )
         if review is not None:
-            result = {**review.model_dump(), "source": "gemini"}
+            result = {**review.model_dump(), "source": stylist_ai.provider()}
     if result is None and outfit["items"]:
         categories = {item["category"] for item in outfit["items"]}
         has_base = "dress" in categories or {"top", "bottom"} <= categories
         has_shoes = "shoes" in categories
         result = {
             "score": 4.3 if has_base and has_shoes else 3.5 if has_base else 2.8,
-            "strength": "Основа и обувь собраны в полный комплект." if has_base and has_shoes
-                        else "Вещи образуют основу наряда." if has_base else "Есть отправная вещь для сочетания.",
+            "strength": "Основа и обувь хорошо дополняют друг друга, поэтому образ выглядит цельно." if has_base and has_shoes
+                        else "Из этих вещей получается хорошая основа образа." if has_base else "Есть вещь, вокруг которой можно собрать образ.",
             "improvement": "Попробуй добавить один аксессуар в тон обуви." if has_base and has_shoes
                            else "Подбери обувь к комплекту." if has_base else "Добавь верх и низ или цельную вещь.",
             "source": "rules",
@@ -977,8 +1017,10 @@ def generate_recommendations():
 
 
 @app.get("/media/{item_id}.{extension}", dependencies=[Depends(authorize_media)])
-def get_photo(item_id: UUID, extension: Literal["jpg", "png", "webp"]):
+def get_photo(item_id: UUID, extension: Literal["jpg", "png", "webp"], request: Request, preview: bool = False):
     key = f"{item_id}.{extension}"
+    etag = f'"{key}-{int(preview)}"'
+    headers = {"Cache-Control": "private, no-cache", "ETag": etag}
     with connect() as db:
         row = db.execute(
             """select 1 from public.clothing_items where user_id = %s and image_key = %s
@@ -986,16 +1028,26 @@ def get_photo(item_id: UUID, extension: Literal["jpg", "png", "webp"]):
                union all select 1 from public.users where id = %s and avatar_key = %s limit 1""",
             (current_user_id(), key, current_user_id(), key, current_user_id(), key),
         ).fetchone()
+        if row is not None and request.headers.get("if-none-match") == etag:
+            return Response(status_code=304, headers=headers)
         if row is not None and (data := stored_photo(db, key)) is not None:
-            return Response(
-                content=data,
-                media_type={"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}[extension],
-                headers={"Cache-Control": "private, no-store"} if supabase_auth.ACCOUNTS else {},
-            )
+            return media_response(data, extension, preview, headers)
     path = PHOTO_DIR / key
     if row is None or not path.is_file():
         raise HTTPException(404, "Фото не найдено")
-    return FileResponse(path, headers={"Cache-Control": "private, no-store"} if supabase_auth.ACCOUNTS else {})
+    if preview:
+        return media_response(path.read_bytes(), extension, True, headers)
+    return FileResponse(path, headers=headers)
+
+
+def media_response(data, extension, preview, headers):
+    if preview:
+        try:
+            return Response(photo_processing.wardrobe_preview(data), media_type="image/webp", headers=headers)
+        except (OSError, ValueError):
+            pass
+    mime = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}[extension]
+    return Response(data, media_type=mime, headers=headers)
 
 
 app.include_router(api)

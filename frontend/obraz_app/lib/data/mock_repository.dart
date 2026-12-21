@@ -107,7 +107,10 @@ class MockRepository implements ObrazRepository {
   Future<List<ClothingItem>> getWardrobe() => _later(() => List.of(_items));
 
   @override
-  Future<AiTask> uploadClothing(PickedPhoto photo, {bool removeBackground = true}) => _later(() {
+  Future<PickedPhoto> cutoutPhoto(PickedPhoto photo) async => photo;
+
+  @override
+  Future<AiTask> uploadClothing(PickedPhoto photo, {bool removeBackground = true, bool backgroundRemoved = false}) => _later(() {
         _bgAttempts++;
         final fail = removeBackground && AppConfig.mockFailBackground && _bgAttempts.isOdd;
         return _startTask(const Duration(milliseconds: 2200), () {
@@ -117,7 +120,7 @@ class MockRepository implements ObrazRepository {
             name: '',
             category: ClothingCategory.top,
             imageUrl: LocalImages.put(photo.bytes),
-            backgroundRemoved: removeBackground,
+            backgroundRemoved: removeBackground || backgroundRemoved,
             createdAt: DateTime.now(),
           );
           _items.insert(0, item);

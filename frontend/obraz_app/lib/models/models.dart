@@ -214,6 +214,23 @@ class ClothingItem {
 }
 
 /// Образ (`outfits` + `outfit_items`).
+class OutfitPartTransform {
+  const OutfitPartTransform({this.x = 0, this.y = 0, this.scale = 1, this.rotation = 0});
+  final double x;
+  final double y;
+  final double scale;
+  final double rotation;
+
+  factory OutfitPartTransform.fromJson(Map<String, dynamic> json) => OutfitPartTransform(
+        x: (json['x'] as num).toDouble(),
+        y: (json['y'] as num).toDouble(),
+        scale: (json['scale'] as num).toDouble(),
+        rotation: (json['rotation'] as num).toDouble(),
+      );
+
+  Map<String, double> toJson() => {'x': x, 'y': y, 'scale': scale, 'rotation': rotation};
+}
+
 class Outfit {
   static const stylistTag = 'Создано ИИ-стилистом';
   Outfit({
@@ -232,6 +249,7 @@ class Outfit {
     this.previewOnly = false,
     this.review,
     this.createdAt,
+    this.layout = const {},
   });
 
   final String id;
@@ -250,6 +268,7 @@ class Outfit {
   final bool previewOnly;
   final OutfitReview? review;
   DateTime? createdAt;
+  final Map<String, OutfitPartTransform> layout;
   List<String> get displayTags => generated && !tags.contains(stylistTag) ? [...tags, stylistTag] : tags;
 
   factory Outfit.fromJson(Map<String, dynamic> j) => Outfit(
@@ -267,6 +286,9 @@ class Outfit {
         tags: ((j['tags'] as List?) ?? []).cast<String>().toList(),
         note: j['note'] as String?,
         imageUrl: j['image_url'] as String?,
+        layout: (j['layout'] as Map<String, dynamic>? ?? const {}).map(
+          (id, value) => MapEntry(id, OutfitPartTransform.fromJson(value as Map<String, dynamic>)),
+        ),
         favorite: j['favorite'] as bool? ?? false,
         generated: j['request_id'] != null || (j['generated'] as bool? ?? false),
         previewOnly: j['preview_only'] as bool? ?? false,
@@ -287,6 +309,7 @@ class Outfit {
         'note': note,
         'image_url': imageUrl,
         'favorite': favorite,
+        'layout': layout.map((id, transform) => MapEntry(id, transform.toJson())),
         'generated': generated,
         if (review != null) 'review': review!.toJson(),
         'created_at': createdAt?.toIso8601String(),
@@ -300,6 +323,7 @@ class Outfit {
         'tags': tags,
         'note': note,
         'favorite': favorite,
+        'layout': layout.map((id, transform) => MapEntry(id, transform.toJson())),
         if (candidateId != null) 'candidate_id': candidateId,
       };
 }

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -16,22 +17,28 @@ import '../widgets/photo_editing.dart';
 
 /// «К нарядам»: 0 — выбор фото/вещей, 1 — редактор, 2 — описание.
 class AddOutfitScreen extends StatefulWidget {
-  const AddOutfitScreen({super.key, this.existing, this.initialStep = 0, this.savingCandidate = false});
+  const AddOutfitScreen({super.key, this.existing, this.initialStep = 0, this.savingCandidate = false, this.layoutOnly = false})
+      : assert(!layoutOnly || existing != null);
   final Outfit? existing;
   final int initialStep;
   final bool savingCandidate;
+  final bool layoutOnly;
   @override
   State<AddOutfitScreen> createState() => _AddOutfitScreenState();
 }
 
 class _AddOutfitScreenState extends State<AddOutfitScreen> {
-  late int _step = widget.initialStep;
+  late int _step = widget.layoutOnly ? 1 : widget.initialStep;
   ClothingCategory? _filter;
   late final List<String> _selected = [...?widget.existing?.items.map((i) => i.id)];
   PickedPhoto? _photo;
   late String? _existingPhoto = widget.existing?.imageUrl;
   bool _saving = false;
   bool _editingPhoto = false;
+  bool _removingBackground = false;
+  late final _layout = <String, OutfitPartTransform>{...?widget.existing?.layout};
+  String? _activePart;
+  bool _capture = false;
   final _previewKey = GlobalKey();
 
   late final _name = TextEditingController(text: widget.existing?.name ?? '');
@@ -40,7 +47,7 @@ class _AddOutfitScreenState extends State<AddOutfitScreen> {
   late final Set<Season> _seasons = {...?widget.existing?.seasons};
   late final List<String> _tags = [...?widget.existing?.tags];
 
-  bool get _hasPhoto => _photo != null || _existingPhoto != null;
+  bool get _hasPhoto => !widget.layoutOnly && (_photo != null || _existingPhoto != null);
 
   @override
   void dispose() {
@@ -50,13 +57,36 @@ class _AddOutfitScreenState extends State<AddOutfitScreen> {
   }
 
   Future<void> _pick(ImageSource src) async {
-    final f = await ImagePicker().pickImage(source: src, maxWidth: 1600);
-    if (f == null) return;
-    final bytes = await f.readAsBytes();
-    setState(() {
-      _photo = PickedPhoto(bytes, f.name);
-      _existingPhoto = null;
-    });
+    if (_removingBackground) return;
+    final state = context.read<AppState>();
+    try {
+      final file = await ImagePicker().pickImage(source: src, maxWidth: 1600, maxHeight: 1600, imageQuality: 88);
+      if (file == null || !mounted) return;
+      final photo = PickedPhoto(await file.readAsBytes(), file.name);
+      if (!mounted) return;
+      setState(() {
+        _photo = photo;
+        _existingPhoto = null;
+        _removingBackground = true;
+      });
+      if (src == ImageSource.gallery) {
+        final cutout = await state.repo.cutoutPhoto(photo);
+        if (mounted) setState(() => _photo = cutout);
+      }
+    } catch (_) {
+      if (mounted) {
+        await showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Не удалось обработать фото'),
+            content: Text(_photo == null ? 'Попробуй выбрать другое фото.' : 'Можно продолжить с исходным фото.'),
+            actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Понятно'))],
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _removingBackground = false);
+    }
   }
 
   Outfit _preview(AppState state) => Outfit(
@@ -64,7 +94,8 @@ class _AddOutfitScreenState extends State<AddOutfitScreen> {
         candidateId: widget.savingCandidate ? widget.existing?.id : null,
         name: _name.text,
         items: [for (final id in _selected) ?state.itemById(id)],
-        imageUrl: _photo != null ? 'draft' : _existingPhoto,
+        imageUrl: widget.layoutOnly ? null : (_photo != null ? 'draft' : _existingPhoto),
+        layout: {for (final id in _selected) if (_layout[id] case final part?) id: part},
       );
 
   Future<void> _save() async {
@@ -94,6 +125,27 @@ class _AddOutfitScreenState extends State<AddOutfitScreen> {
     }
   }
 
+  Future<void> _saveLayout() async {
+    if (_saving) return;
+    final state = context.read<AppState>();
+    final existing = state.outfitById(widget.existing!.id);
+    if (existing == null) return;
+    setState(() => _saving = true);
+    try {
+      final updated = Outfit.fromJson({
+        ...existing.toJson(),
+        'layout': _preview(state).toJson()['layout'],
+      });
+      await state.updateOutfit(updated);
+      state.showToast('Расположение сохранено', existing.name);
+      if (mounted) Navigator.pop(context, true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      showSoon(context, 'Не удалось сохранить расположение');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
@@ -112,7 +164,7 @@ class _AddOutfitScreenState extends State<AddOutfitScreen> {
     );
   }
 
-  bool get _canNext => _selected.isNotEmpty || _hasPhoto;
+  bool get _canNext => !_removingBackground && (_selected.isNotEmpty || _hasPhoto);
 
   // ---------- шаг выбора ----------
   Widget _select(AppState state) {
@@ -124,11 +176,16 @@ class _AddOutfitScreenState extends State<AddOutfitScreen> {
           Text('Добавить фото', style: AppText.base(size: 17, color: AppColors.ink)),
           const SizedBox(height: 12),
           Row(children: [
-            Expanded(child: OutlineButton(label: 'Из галереи', icon: Icons.image_outlined, height: 49, textColor: const Color(0xFF9A4D61), onTap: () => _pick(ImageSource.gallery))),
+            Expanded(child: OutlineButton(label: 'Из галереи', icon: Icons.image_outlined, height: 49, textColor: const Color(0xFF9A4D61), onTap: _removingBackground ? null : () => _pick(ImageSource.gallery))),
             const SizedBox(width: 10),
-            Expanded(child: OutlineButton(label: 'Снять фото', icon: Icons.photo_camera_outlined, height: 49, textColor: const Color(0xFF9A4D61), onTap: () => _pick(ImageSource.camera))),
+            Expanded(child: OutlineButton(label: 'Снять фото', icon: Icons.photo_camera_outlined, height: 49, textColor: const Color(0xFF9A4D61), onTap: _removingBackground ? null : () => _pick(ImageSource.camera))),
           ]),
           const SizedBox(height: 22),
+          if (_removingBackground) ...[
+            const LinearProgressIndicator(),
+            const SizedBox(height: 5),
+            Text('Удаляем фон', style: AppText.base(size: 13, color: AppColors.wine)),
+          ],
           Text('Выбрать из гардероба', style: AppText.base(size: 17, color: AppColors.ink)),
           const SizedBox(height: 12),
         ]),
@@ -250,23 +307,31 @@ class _AddOutfitScreenState extends State<AddOutfitScreen> {
 
   Future<void> _editPhoto(PhotoEdit action) async {
     if (_editingPhoto) return;
-    final brightness = action == PhotoEdit.brightness ? await pickBrightness(context) : 0.0;
-    if (!mounted || brightness == null) return;
+    if (action == PhotoEdit.rotate && !_hasPhoto) {
+      final id = _activePart;
+      if (id != null) _adjustPart(id, turns: math.pi / 12);
+      return;
+    }
     setState(() => _editingPhoto = true);
     try {
       var source = _photo;
       if (source == null && _existingPhoto == null) {
+        setState(() => _capture = true);
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted) return;
         final boundary = _previewKey.currentContext!.findRenderObject()! as RenderRepaintBoundary;
-        final image = await boundary.toImage();
+        final image = await boundary.toImage(pixelRatio: 2);
         try {
           final data = await image.toByteData(format: ui.ImageByteFormat.png);
           source = PickedPhoto(data!.buffer.asUint8List(), 'outfit.png');
         } finally {
           image.dispose();
+          if (mounted) setState(() => _capture = false);
         }
       }
-      final result = await editPhoto(source, _existingPhoto, action, brightness: brightness);
       if (!mounted) return;
+      final result = await editPhoto(context, source, _existingPhoto, action);
+      if (!mounted || result == null) return;
       setState(() {
         _photo = result;
         _existingPhoto = null;
@@ -274,8 +339,46 @@ class _AddOutfitScreenState extends State<AddOutfitScreen> {
     } catch (_) {
       if (mounted) context.read<AppState>().showToast('Не удалось изменить фото', 'Попробуй ещё раз');
     } finally {
-      if (mounted) setState(() => _editingPhoto = false);
+      if (mounted) setState(() { _editingPhoto = false; _capture = false; });
     }
+  }
+
+  void _adjustPart(String id, {double factor = 1, double turns = 0}) {
+    final part = _layout[id] ?? const OutfitPartTransform();
+    setState(() => _layout[id] = OutfitPartTransform(
+      x: part.x, y: part.y,
+      scale: (part.scale * factor).clamp(0.25, 3).toDouble(),
+      rotation: (part.rotation + turns) % (2 * math.pi),
+    ));
+  }
+
+  OutfitPartTransform _gestureStart = const OutfitPartTransform();
+  Offset _gestureOrigin = Offset.zero;
+
+  Widget _editablePart(ClothingItem item, Size canvas, Widget child) {
+    final selected = _activePart == item.id && !_capture;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => setState(() => _activePart = item.id),
+      onScaleStart: (details) {
+        _gestureStart = _layout[item.id] ?? const OutfitPartTransform();
+        _gestureOrigin = details.focalPoint;
+        setState(() => _activePart = item.id);
+      },
+      onScaleUpdate: (details) {
+        final shift = details.focalPoint - _gestureOrigin;
+        setState(() => _layout[item.id] = OutfitPartTransform(
+          x: (_gestureStart.x + shift.dx / canvas.width).clamp(-1, 1).toDouble(),
+          y: (_gestureStart.y + shift.dy / canvas.height).clamp(-1, 1).toDouble(),
+          scale: (_gestureStart.scale * details.scale).clamp(0.25, 3).toDouble(),
+          rotation: (_gestureStart.rotation + details.rotation) % (2 * math.pi),
+        ));
+      },
+      child: DecoratedBox(
+        decoration: BoxDecoration(border: selected ? Border.all(color: AppColors.rose) : null),
+        child: child,
+      ),
+    );
   }
 
   // ---------- редактор ----------
@@ -287,7 +390,7 @@ class _AddOutfitScreenState extends State<AddOutfitScreen> {
           child: InkWell(customBorder: const CircleBorder(), onTap: onTap, child: SizedBox.square(dimension: 60, child: Icon(icon, color: fg, size: 30))),
         );
     return Scaffold(
-      backgroundColor: const Color(0xFFFFFCF5),
+      backgroundColor: AppColors.bg,
       body: SafeArea(
         child: Stack(children: [
           Positioned.fill(
@@ -295,11 +398,16 @@ class _AddOutfitScreenState extends State<AddOutfitScreen> {
             bottom: 10,
             child: Center(
               child: LayoutBuilder(builder: (_, c) {
-                final h = c.maxHeight;
+                final h = math.min(c.maxHeight, c.maxWidth / OutfitCollage.aspectRatio);
                 if (_photo != null) return Image.memory(_bytes(), height: h, fit: BoxFit.contain);
                 return RepaintBoundary(
                   key: _previewKey,
-                  child: OutfitVisual(outfit: preview, height: h, width: preview.imageUrl != null ? null : h * 0.55),
+                  child: preview.imageUrl != null
+                      ? OutfitVisual(outfit: preview, height: h)
+                      : OutfitCollage(
+                          items: preview.items, height: h, width: h * OutfitCollage.aspectRatio,
+                          layout: preview.layout, showMannequin: !_capture, wrapPart: _editablePart,
+                        ),
                 );
               }),
             ),
@@ -309,9 +417,13 @@ class _AddOutfitScreenState extends State<AddOutfitScreen> {
             right: 20,
             top: 20,
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              arrow(Icons.arrow_back, AppColors.pink, AppColors.rose, _editingPhoto ? null : () => setState(() => _step = 0)),
-              Text('Фото наряда', style: AppText.base(size: 16, color: AppColors.wineText)),
-              arrow(Icons.arrow_forward, AppColors.rose, AppColors.pink, _editingPhoto ? null : () => setState(() => _step = 2)),
+              arrow(Icons.arrow_back, AppColors.pink, AppColors.rose, _editingPhoto || _saving
+                  ? null
+                  : widget.layoutOnly ? () => Navigator.pop(context) : () => setState(() => _step = 0)),
+              Flexible(child: Text(widget.layoutOnly ? 'Расположение вещей' : 'Фото наряда',
+                  textAlign: TextAlign.center, style: AppText.base(size: 16, color: AppColors.wineText))),
+              arrow(widget.layoutOnly ? Icons.check : Icons.arrow_forward, AppColors.rose, AppColors.pink,
+                  _editingPhoto || _saving ? null : widget.layoutOnly ? _saveLayout : () => setState(() => _step = 2)),
             ]),
           ),
         ]),
@@ -319,12 +431,53 @@ class _AddOutfitScreenState extends State<AddOutfitScreen> {
       bottomNavigationBar: Container(
         color: AppColors.wine,
         padding: EdgeInsets.fromLTRB(20, 16, 20, 12 + MediaQuery.of(context).padding.bottom),
-        child: Row(children: [
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (!_hasPhoto) ...[
+            SizedBox(
+              height: 42,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: preview.items.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 6),
+                itemBuilder: (_, index) {
+                  final item = preview.items[index];
+                  return SizedBox.square(
+                    dimension: 42,
+                    child: Tooltip(
+                      message: item.name,
+                      child: ItemTile(
+                        imageUrl: item.imageUrl,
+                        selected: _activePart == item.id,
+                        onTap: _saving ? null : () => setState(() => _activePart = item.id),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+            if (_activePart case final id?)
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                IconButton(tooltip: 'Уменьшить выбранную вещь', color: AppColors.cream, icon: const Icon(Icons.remove), onPressed: () => _adjustPart(id, factor: 0.9)),
+                IconButton(tooltip: 'Увеличить выбранную вещь', color: AppColors.cream, icon: const Icon(Icons.add), onPressed: () => _adjustPart(id, factor: 1.1)),
+                IconButton(tooltip: 'Повернуть влево', color: AppColors.cream, icon: const Icon(Icons.rotate_left), onPressed: () => _adjustPart(id, turns: -math.pi / 12)),
+                if (widget.layoutOnly)
+                  IconButton(tooltip: 'Повернуть вправо', color: AppColors.cream, icon: const Icon(Icons.rotate_right), onPressed: () => _adjustPart(id, turns: math.pi / 12)),
+                IconButton(tooltip: 'Вернуть исходное положение', color: AppColors.cream, icon: const Icon(Icons.restart_alt),
+                    onPressed: () => setState(() => _layout.remove(id))),
+              ])
+            else
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text('Выбери вещь или перетащи её', style: AppText.base(size: 12, color: AppColors.cream)),
+              ),
+          ],
+          if (!widget.layoutOnly) Row(children: [
           Expanded(child: TileButton(icon: Icons.crop, label: 'Обрезать', color: AppColors.cream, onTap: _editingPhoto ? null : () => _editPhoto(PhotoEdit.crop))),
           const SizedBox(width: 15),
-          Expanded(child: TileButton(icon: Icons.rotate_left, label: 'Повернуть', color: AppColors.cream, onTap: _editingPhoto ? null : () => _editPhoto(PhotoEdit.rotate))),
+          Expanded(child: TileButton(icon: Icons.rotate_left, label: 'Повернуть', color: AppColors.cream, onTap: _editingPhoto || (!_hasPhoto && _activePart == null) ? null : () => _editPhoto(PhotoEdit.rotate))),
           const SizedBox(width: 15),
           Expanded(child: TileButton(icon: Icons.tune, label: 'Настроить', color: AppColors.cream, onTap: _editingPhoto ? null : () => _editPhoto(PhotoEdit.brightness))),
+          ]),
         ]),
       ),
     );

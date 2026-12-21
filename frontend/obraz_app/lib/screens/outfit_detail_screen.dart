@@ -47,7 +47,10 @@ class OutfitDetailScreen extends StatelessWidget {
                       right: 70,
                       top: 10,
                       bottom: 10,
-                      child: Center(child: LayoutBuilder(builder: (_, c) => OutfitVisual(outfit: o, height: c.maxHeight))),
+                      child: Center(child: LayoutBuilder(builder: (_, c) {
+                        final height = (c.maxWidth / OutfitCollage.aspectRatio).clamp(0.0, c.maxHeight).toDouble();
+                        return OutfitVisual(outfit: o, height: o.imageUrl == null ? height : c.maxHeight);
+                      })),
                     ),
                     Positioned(left: 14, top: 13, child: CheckBadge(o.generated ? 'Подобрал ИИ' : 'В гардеробе', color: AppColors.pink)),
                     Positioned(
@@ -86,6 +89,16 @@ class OutfitDetailScreen extends StatelessWidget {
                     ),
                   ]),
                 ),
+                if (o.items.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  OutlineButton(
+                    label: 'Расположить вещи',
+                    icon: Icons.open_with,
+                    onTap: () => Navigator.push(context, MaterialPageRoute(
+                      builder: (_) => AddOutfitScreen(existing: o, layoutOnly: true),
+                    )),
+                  ),
+                ],
                 const SizedBox(height: 22),
                 Row(children: [
                   Expanded(child: Text(o.name, style: AppText.base(size: 26, color: AppColors.text, weight: FontWeight.w500))),
@@ -127,13 +140,13 @@ class OutfitDetailScreen extends StatelessWidget {
                     padding: const EdgeInsets.all(14),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(
-                        '${review.source == 'gemini' ? 'Оценка ИИ-стилиста' : 'Оценка по правилам'} — ${review.score.toStringAsFixed(1).replaceAll('.', ',')}/5',
+                        '${review.source == 'rules' ? 'Оценка по правилам' : 'Оценка ИИ-стилиста'} — ${review.score.toStringAsFixed(1).replaceAll('.', ',')}/5',
                         style: AppText.base(size: 12, color: AppColors.wine),
                       ),
                       const SizedBox(height: 6),
-                      Text('Плюс. ${review.strength}', style: AppText.base(height: 1.4)),
+                      Text(review.strength, style: AppText.base(height: 1.4)),
                       const SizedBox(height: 4),
-                      Text('Что улучшить. ${review.improvement}', style: AppText.base(height: 1.4)),
+                      Text(review.improvement, style: AppText.base(height: 1.4)),
                     ]),
                   ),
                 ],

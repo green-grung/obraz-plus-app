@@ -32,10 +32,6 @@ class _WardrobeScreenState extends State<WardrobeScreen> {
     return SafeArea(
       bottom: false,
       child: Column(children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(20, 14, 20, 0),
-          child: ScreenHeading(title: 'Гардероб и наряды', showBack: false),
-        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(14, 19, 14, 0),
           child: _Segmented(index: _tab, onChanged: (i) => setState(() => _tab = i)),
@@ -122,7 +118,7 @@ class _WardrobeScreenState extends State<WardrobeScreen> {
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 3, mainAxisSpacing: 10, crossAxisSpacing: 10),
         itemCount: items.length + 1,
         itemBuilder: (_, i) {
-          if (i == 0) return _AddTile(onTap: () => _push(const AddItemScreen()));
+          if (i == 0) return _AddTile(onTap: () => _push(AddItemScreen(initialCategory: _category)));
           final item = items[i - 1];
           return ItemTile(imageUrl: item.imageUrl, onTap: () => _push(ItemDetailScreen(itemId: item.id)));
         },
