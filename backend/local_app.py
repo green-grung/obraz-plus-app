@@ -406,20 +406,29 @@ def get_appearance():
 
 
 @api.post("/appearance/analyze", status_code=202)
-def analyze_appearance(photo: Annotated[UploadFile, File()]):
-    content, extension = read_photo(photo)
-    if supabase_auth.ACCOUNTS and not stylist_ai.configured():
+def analyze_appearance(
+    photo: Annotated[UploadFile, File()],
+    mode: Annotated[Literal["appearance", "kibbe"], Form()] = "appearance",
+):
+    configured = stylist_ai.configured()
+    if supabase_auth.ACCOUNTS and not configured:
         raise HTTPException(503, "Анализ фото станет доступен после подключения ИИ.")
+    try:
+        image = photo_processing.prepare_analysis_photo(read_photo_bytes(photo))
+    except photo_processing.AnalysisPhotoError as error:
+        raise HTTPException(415, str(error)) from error
     with connect() as db:
+        if mode == "kibbe":
+            return analyze_kibbe(db, image, configured)
+
         profile = DEMO_PROFILE
-        if stylist_ai.configured():
+        if configured:
             colors = {row["code"]: row for row in db.execute(
                 "select code, title, palette, description from public.style_color_types"
             )}
             types = {row["code"]: row["title"] for row in db.execute(
                 "select code, title from public.style_kibbe_types"
             )}
-            mime = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}[extension]
             result = stylist_ai.generate_json(
                 "Предложи цветотип только из справочника для консультации по одежде. "
                 "Тип Кибби указывай только при видимом целиком силуэте, иначе верни null. "
@@ -428,7 +437,7 @@ def analyze_appearance(photo: Annotated[UploadFile, File()]):
                 "Не делай выводов о личности, происхождении или здоровье.",
                 {"available_colors": {code: row["description"] for code, row in colors.items()},
                  "available_kibbe_types": types},
-                stylist_ai.AppearanceChoice, photo=(content, mime),
+                stylist_ai.AppearanceChoice, photo=image,
             )
             if result is None or result.color_type not in colors or (
                 result.kibbe_type is not None and result.kibbe_type not in types
@@ -447,6 +456,44 @@ def analyze_appearance(photo: Annotated[UploadFile, File()]):
         )
         appearance = fetch_appearance(db)
         return completed_job(db, "appearance", appearance, appearance)
+
+
+def analyze_kibbe(db, image, configured):
+    previous = fetch_appearance(db)
+    if previous is None:
+        raise HTTPException(409, "Сначала определи цветотип, затем загрузи фото в полный рост.")
+    if configured:
+        types = {row["code"]: row["description"] for row in db.execute(
+            "select code, description from public.style_kibbe_types"
+        )}
+        result = stylist_ai.generate_json(
+            "First check the framing. Is one person visible from the top of the head "
+            "to both feet, all inside the image? Set full_length to false if it is a close-up, "
+            "a headshot, a torso photo, or if the feet are outside the frame. "
+            "If full_length is false or the person's proportions are unclear, set kibbe_type to null. "
+            "Otherwise suggest the closest Kibbe style category using exactly one catalog code. "
+            "Assess only visible silhouette proportions for clothing advice.",
+            {"available_kibbe_types": types},
+            stylist_ai.KibbeChoice, photo=image,
+        )
+        if result is None:
+            raise HTTPException(503, "Не удалось получить анализ фото. Попробуй ещё раз.")
+        if not result.full_length or result.kibbe_type is None:
+            raise HTTPException(422, "Фото получено, но силуэт не удалось оценить. Выбери кадр, где видны голова и стопы.")
+        if result.kibbe_type not in types:
+            raise HTTPException(503, "Не удалось получить анализ фото. Попробуй ещё раз.")
+        kibbe_type = result.kibbe_type
+    else:
+        kibbe_type = DEMO_PROFILE["kibbe_type"]
+
+    db.execute(
+        """update public.appearance_profiles
+           set kibbe_type = %s, demo = %s, updated_at = now()
+           where user_id = %s""",
+        (kibbe_type, not configured, current_user_id()),
+    )
+    appearance = fetch_appearance(db)
+    return completed_job(db, "appearance", appearance, appearance)
 
 
 @api.get("/wardrobe")
@@ -472,10 +519,15 @@ def photo_extension(data):
     raise HTTPException(415, "Выбери фото в формате JPEG, PNG или WebP")
 
 
-def read_photo(photo):
+def read_photo_bytes(photo):
     data = photo.file.read(MAX_PHOTO_BYTES + 1)
     if len(data) > MAX_PHOTO_BYTES:
         raise HTTPException(413, "Размер фото должен быть не больше 10 МБ")
+    return data
+
+
+def read_photo(photo):
+    data = read_photo_bytes(photo)
     return data, photo_extension(data)
 
 

@@ -18,7 +18,7 @@ abstract class ObrazRepository {
 
   // --- внешность ---
   Future<AppearanceProfile?> getAppearance(); // GET /appearance
-  Future<AiTask> analyzeAppearance(PickedPhoto photo); // POST /appearance/analyze
+  Future<AiTask> analyzeAppearance(PickedPhoto photo, {bool fullLength = false});
 
   // --- гардероб ---
   Future<List<ClothingItem>> getWardrobe(); // GET /wardrobe

@@ -22,6 +22,11 @@ class AppearanceChoice(BaseModel):
     kibbe_type: str | None
 
 
+class KibbeChoice(BaseModel):
+    full_length: bool
+    kibbe_type: str | None
+
+
 class OutfitRanking(BaseModel):
     indices: list[int] = Field(min_length=5, max_length=5)
 

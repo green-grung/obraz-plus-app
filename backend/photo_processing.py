@@ -13,6 +13,30 @@ class CutoutError(Exception):
     pass
 
 
+class AnalysisPhotoError(ValueError):
+    pass
+
+
+def prepare_analysis_photo(data):
+    from PIL import Image, ImageOps
+    from pillow_heif import register_heif_opener
+
+    register_heif_opener(decode_threads=1)
+    try:
+        with Image.open(BytesIO(data), formats=("JPEG", "PNG", "WEBP", "HEIF")) as original:
+            if original.width * original.height > 25_000_000:
+                raise AnalysisPhotoError("Уменьши разрешение фото и попробуй ещё раз.")
+            original.thumbnail((1600, 1600))
+            image = ImageOps.exif_transpose(original).convert("RGB")
+            output = BytesIO()
+            image.save(output, format="JPEG", quality=88)
+            return output.getvalue(), "image/jpeg"
+    except AnalysisPhotoError:
+        raise
+    except (OSError, ValueError, Image.DecompressionBombError) as error:
+        raise AnalysisPhotoError("Не удалось открыть фото. Выбери JPEG, PNG, WebP или HEIC.") from error
+
+
 def remove_background(data):
     from PIL import Image, ImageOps
 

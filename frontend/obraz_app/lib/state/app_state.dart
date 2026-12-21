@@ -98,8 +98,8 @@ class AppState extends ChangeNotifier {
   }
 
   // --- внешность ---
-  Future<AiTask> analyzeAppearance(PickedPhoto photo) async {
-    final done = await waitForTask(repo, await repo.analyzeAppearance(photo));
+  Future<AiTask> analyzeAppearance(PickedPhoto photo, {bool fullLength = false}) async {
+    final done = await waitForTask(repo, await repo.analyzeAppearance(photo, fullLength: fullLength));
     if (done.status == TaskStatus.completed) {
       profile = await repo.getAppearance();
       notifyListeners();

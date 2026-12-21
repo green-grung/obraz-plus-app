@@ -94,7 +94,7 @@ class MockRepository implements ObrazRepository {
   Future<AppearanceProfile?> getAppearance() => _later(() => _profile);
 
   @override
-  Future<AiTask> analyzeAppearance(PickedPhoto photo) => _later(() => _startTask(
+  Future<AiTask> analyzeAppearance(PickedPhoto photo, {bool fullLength = false}) => _later(() => _startTask(
         const Duration(seconds: 3),
         () {
           _profile ??= AppearanceProfile.fromJson(_seedProfileJson);
