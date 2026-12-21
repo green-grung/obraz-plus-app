@@ -21,5 +21,7 @@ COPY backend/local_app.py backend/seed_demo.py backend/stylist_ai.py backend/sup
 COPY backend/demo_assets/ ./backend/demo_assets/
 COPY supabase/migrations/ ./supabase/migrations/
 COPY --from=web-build /build/build/web/ ./web/
+# Background removal uses ONNX without PyMatting's JIT-compiled alpha matting.
+ENV NUMBA_DISABLE_JIT=1
 ENV OBRAZ_PUBLIC_DEMO=1 OBRAZ_DB_MEDIA=1 OBRAZ_PHOTO_DIR=/tmp/obraz-demo-photos OBRAZ_WEB_DIR=/app/web
 CMD ["sh", "-c", "if [ -z \"$SUPABASE_URL\" ]; then python -m backend.seed_demo || exit; fi; exec uvicorn backend.local_app:app --host 0.0.0.0 --port \"${PORT:-10000}\""]
