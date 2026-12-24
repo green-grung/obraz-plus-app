@@ -69,6 +69,8 @@ class AppearanceProfile {
     this.demo = false,
     this.colorDetails,
     this.kibbeDetails,
+    this.colorPhotoUploadedThisMonth = false,
+    this.kibbePhotoUploadedThisMonth = false,
   });
 
   /// Код цветотипа, например `deep_autumn`.
@@ -87,6 +89,8 @@ class AppearanceProfile {
   final bool demo;
   final Map<String, dynamic>? colorDetails;
   final Map<String, dynamic>? kibbeDetails;
+  final bool colorPhotoUploadedThisMonth;
+  final bool kibbePhotoUploadedThisMonth;
 
   factory AppearanceProfile.fromJson(Map<String, dynamic> j) {
     final raw = j['palette'];
@@ -107,6 +111,8 @@ class AppearanceProfile {
       demo: j['demo'] as bool? ?? false,
       colorDetails: j['color_details'] as Map<String, dynamic>?,
       kibbeDetails: j['kibbe_details'] as Map<String, dynamic>?,
+      colorPhotoUploadedThisMonth: j['color_photo_uploaded_this_month'] == true,
+      kibbePhotoUploadedThisMonth: j['kibbe_photo_uploaded_this_month'] == true,
     );
   }
 
@@ -121,6 +127,8 @@ class AppearanceProfile {
         if (demo) 'demo': true,
         if (colorDetails != null) 'color_details': colorDetails,
         if (kibbeDetails != null) 'kibbe_details': kibbeDetails,
+        'color_photo_uploaded_this_month': colorPhotoUploadedThisMonth,
+        'kibbe_photo_uploaded_this_month': kibbePhotoUploadedThisMonth,
       };
 }
 

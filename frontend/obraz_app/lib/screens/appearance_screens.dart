@@ -1,10 +1,15 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
+import '../config.dart';
+import '../data/repository.dart' show ApiException;
 import '../data/style_catalog.dart';
 import '../models/models.dart';
+import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import '../widgets/shapes.dart';
+import 'color_type_intro_screen.dart';
 
 Color hexColor(String hex) {
   var h = hex.replaceFirst('#', '');
@@ -172,12 +177,67 @@ class _TipCarousel extends StatelessWidget {
       );
 }
 
+class _AnalyzeAgain extends StatefulWidget {
+  const _AnalyzeAgain({this.fullLength = false});
+
+  final bool fullLength;
+
+  @override
+  State<_AnalyzeAgain> createState() => _AnalyzeAgainState();
+}
+
+class _AnalyzeAgainState extends State<_AnalyzeAgain> {
+  bool _checking = false;
+
+  Future<void> _open() async {
+    setState(() => _checking = true);
+    final state = context.read<AppState>();
+    try {
+      final profile = await state.repo.getAppearance();
+      if (!mounted) return;
+      final used = widget.fullLength
+          ? profile?.kibbePhotoUploadedThisMonth
+          : profile?.colorPhotoUploadedThisMonth;
+      if (used == true) {
+        await showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Вы уже загружали фото в этом месяце'),
+            content: const Text('Новое фото можно загрузить с первого числа следующего месяца.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(context), child: const Text('Понятно')),
+            ],
+          ),
+        );
+        return;
+      }
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => ColorTypeIntroScreen(fromHome: true, fullLength: widget.fullLength),
+      ));
+    } on ApiException catch (error) {
+      if (mounted) state.showToast('Не удалось проверить загрузку', error.message);
+    } catch (_) {
+      if (mounted) state.showToast('Не удалось проверить загрузку', 'Попробуй ещё раз');
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => _Pad(OutlineButton(
+        label: 'Загрузить новое фото',
+        icon: Icons.add_a_photo_outlined,
+        onTap: _checking ? null : _open,
+      ));
+}
+
 class ColorTypeScreen extends StatelessWidget {
   const ColorTypeScreen({super.key, required this.profile});
   final AppearanceProfile profile;
 
   @override
   Widget build(BuildContext context) {
+    final profile = context.watch<AppState>().profile ?? this.profile;
     final info = colorTypeInfo(profile);
     return _Page(title: 'Цветотип', children: [
       _HeroCard(title: info?.title ?? profile.colorType, text: info?.description ?? ''),
@@ -227,6 +287,10 @@ class ColorTypeScreen extends StatelessWidget {
         )),
       ],
       if (info != null) ...[const _H('Советы'), _TipCarousel(info.tips)],
+      if (AppConfig.appearanceAnalysisEnabled) ...[
+        const SizedBox(height: 16),
+        const _AnalyzeAgain(),
+      ],
     ]);
   }
 }
@@ -237,10 +301,15 @@ class KibbeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final profile = context.watch<AppState>().profile ?? this.profile;
     final info = kibbeTypeInfo(profile);
     if (info == null) {
       return _Page(title: 'Тип по Кибби', children: [
         _HeroCard(title: profile.kibbeType ?? 'Тип пока не определён', text: profile.silhouetteTips ?? ''),
+        if (AppConfig.appearanceAnalysisEnabled) ...[
+          const SizedBox(height: 12),
+          const _AnalyzeAgain(fullLength: true),
+        ],
       ]);
     }
     const traitColors = [
@@ -264,6 +333,10 @@ class KibbeScreen extends StatelessWidget {
       const _H('Правила гардероба'),
       _TipCarousel(info.rules, height: 236),
       if (info.collage.isNotEmpty) ...[const _H('Коллаж'), _Pad(_Collage(info.collage))],
+      if (AppConfig.appearanceAnalysisEnabled) ...[
+        const SizedBox(height: 16),
+        const _AnalyzeAgain(fullLength: true),
+      ],
     ]);
   }
 }
