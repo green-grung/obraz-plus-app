@@ -60,6 +60,7 @@ DEMO_PROFILE = {
     "demo": True,
 }
 STYLIST_TAG = "Создано ИИ-стилистом"
+APPEARANCE_MONTH_LIMIT = "Вы уже загружали фото в этом месяце. Новое фото можно загрузить с первого числа следующего месяца."
 
 
 def connect():
@@ -111,6 +112,12 @@ def ensure_style_catalog(db):
             "and table_name = 'outfits' and column_name = 'layout'"
         ).fetchone():
             migration = Path(__file__).resolve().parents[1] / "supabase" / "migrations" / "20261221000100_outfit_layout.sql"
+            db.execute(migration.read_text(encoding="utf-8"), prepare=False)
+        if not db.execute(
+            "select 1 from information_schema.columns where table_schema = 'public' "
+            "and table_name = 'appearance_profiles' and column_name = 'color_photo_at'"
+        ).fetchone():
+            migration = Path(__file__).resolve().parents[1] / "supabase" / "migrations" / "20261224000100_appearance_upload_dates.sql"
             db.execute(migration.read_text(encoding="utf-8"), prepare=False)
 
 
@@ -391,10 +398,13 @@ def fetch_appearance(db):
     return db.execute(
         """select p.color_type, p.kibbe_type, coalesce(c.palette, p.palette) as palette,
                   p.silhouette_tips, p.demo, to_jsonb(c) - 'palette' as color_details,
-                  to_jsonb(k) as kibbe_details
+                  to_jsonb(k) as kibbe_details,
+                  coalesce(p.color_photo_at >= month.start_at, false) as color_photo_uploaded_this_month,
+                  coalesce(p.kibbe_photo_at >= month.start_at, false) as kibbe_photo_uploaded_this_month
            from public.appearance_profiles p
            left join public.style_color_types c on c.code = p.color_type
            left join public.style_kibbe_types k on k.code = p.kibbe_type
+           cross join (select date_trunc('month', statement_timestamp(), 'Asia/Yekaterinburg') as start_at) month
            where p.user_id = %s""", (current_user_id(),),
     ).fetchone()
 
@@ -408,60 +418,79 @@ def get_appearance():
 @api.post("/appearance/analyze", status_code=202)
 def analyze_appearance(
     photo: Annotated[UploadFile, File()],
-    mode: Annotated[Literal["appearance", "kibbe"], Form()] = "appearance",
+    mode: Annotated[Literal["appearance", "color", "kibbe"], Form()] = "appearance",
 ):
     configured = stylist_ai.configured()
     if supabase_auth.ACCOUNTS and not configured:
         raise HTTPException(503, "Анализ фото станет доступен после подключения ИИ.")
-    try:
-        image = photo_processing.prepare_analysis_photo(read_photo_bytes(photo))
-    except photo_processing.AnalysisPhotoError as error:
-        raise HTTPException(415, str(error)) from error
     with connect() as db:
+        user_id = current_user_id()
+        db.execute("select pg_advisory_xact_lock(hashtextextended(%s, 4129))", (str(user_id),))
+        previous = fetch_appearance(db)
+        limit_field = "kibbe_photo_uploaded_this_month" if mode == "kibbe" else "color_photo_uploaded_this_month"
+        if previous and previous[limit_field]:
+            raise HTTPException(429, APPEARANCE_MONTH_LIMIT)
+        if mode == "kibbe" and previous is None:
+            raise HTTPException(409, "Сначала определи цветотип, затем загрузи фото в полный рост.")
+        try:
+            image = photo_processing.prepare_analysis_photo(read_photo_bytes(photo))
+        except photo_processing.AnalysisPhotoError as error:
+            raise HTTPException(415, str(error)) from error
         if mode == "kibbe":
             return analyze_kibbe(db, image, configured)
 
+        color_only = mode == "color" or bool(previous and previous["kibbe_photo_uploaded_this_month"])
         profile = DEMO_PROFILE
         if configured:
             colors = {row["code"]: row for row in db.execute(
                 "select code, title, palette, description from public.style_color_types"
             )}
-            types = {row["code"]: row["title"] for row in db.execute(
-                "select code, title from public.style_kibbe_types"
-            )}
-            result = stylist_ai.generate_json(
+            reference = {"available_colors": {code: row["description"] for code, row in colors.items()}}
+            types = {}
+            prompt = (
                 "Предложи цветотип только из справочника для консультации по одежде. "
-                "Тип Кибби указывай только при видимом целиком силуэте, иначе верни null. "
                 "В поле color_type верни один код цветотипа строкой. "
-                "В поле kibbe_type верни один код Кибби строкой или null. "
-                "Не делай выводов о личности, происхождении или здоровье.",
-                {"available_colors": {code: row["description"] for code, row in colors.items()},
-                 "available_kibbe_types": types},
-                stylist_ai.AppearanceChoice, photo=image,
+                "Не делай выводов о личности, происхождении или здоровье."
             )
+            result_type = stylist_ai.ColorChoice
+            if not color_only:
+                types = {row["code"]: row["title"] for row in db.execute(
+                    "select code, title from public.style_kibbe_types"
+                )}
+                reference["available_kibbe_types"] = types
+                prompt += (
+                    " Тип Кибби указывай только при видимом целиком силуэте, иначе верни null. "
+                    "В поле kibbe_type верни один код Кибби строкой или null."
+                )
+                result_type = stylist_ai.AppearanceChoice
+            result = stylist_ai.generate_json(
+                prompt, reference, result_type, photo=image,
+            )
+            kibbe_type = result.kibbe_type if isinstance(result, stylist_ai.AppearanceChoice) else None
             if result is None or result.color_type not in colors or (
-                result.kibbe_type is not None and result.kibbe_type not in types
+                kibbe_type is not None and kibbe_type not in types
             ):
                 raise HTTPException(503, "Не удалось получить анализ фото. Попробуй ещё раз.")
-            profile = {"color_type": result.color_type, "kibbe_type": result.kibbe_type,
+            profile = {"color_type": result.color_type, "kibbe_type": kibbe_type,
                        "palette": colors[result.color_type]["palette"], "demo": False}
+        kibbe_type = None if color_only else profile["kibbe_type"]
         db.execute(
             """insert into public.appearance_profiles
-                   (user_id, color_type, kibbe_type, palette, demo)
-               values (%s, %s, %s, %s, %s)
+                   (user_id, color_type, kibbe_type, palette, demo, color_photo_at, kibbe_photo_at)
+               values (%s, %s, %s, %s, %s, statement_timestamp(),
+                       case when %s then statement_timestamp() end)
                on conflict (user_id) do update set
                    color_type = excluded.color_type, kibbe_type = coalesce(excluded.kibbe_type, appearance_profiles.kibbe_type),
-                   palette = excluded.palette, demo = excluded.demo, updated_at = now()""",
-            (current_user_id(), profile["color_type"], profile["kibbe_type"], Jsonb(profile["palette"]), profile["demo"]),
+                   palette = excluded.palette, demo = excluded.demo, updated_at = statement_timestamp(),
+                   color_photo_at = excluded.color_photo_at,
+                   kibbe_photo_at = coalesce(excluded.kibbe_photo_at, appearance_profiles.kibbe_photo_at)""",
+            (user_id, profile["color_type"], kibbe_type, Jsonb(profile["palette"]), profile["demo"], kibbe_type is not None),
         )
         appearance = fetch_appearance(db)
         return completed_job(db, "appearance", appearance, appearance)
 
 
 def analyze_kibbe(db, image, configured):
-    previous = fetch_appearance(db)
-    if previous is None:
-        raise HTTPException(409, "Сначала определи цветотип, затем загрузи фото в полный рост.")
     if configured:
         types = {row["code"]: row["description"] for row in db.execute(
             "select code, description from public.style_kibbe_types"
@@ -488,7 +517,8 @@ def analyze_kibbe(db, image, configured):
 
     db.execute(
         """update public.appearance_profiles
-           set kibbe_type = %s, demo = %s, updated_at = now()
+           set kibbe_type = %s, demo = %s, updated_at = statement_timestamp(),
+               kibbe_photo_at = statement_timestamp()
            where user_id = %s""",
         (kibbe_type, not configured, current_user_id()),
     )

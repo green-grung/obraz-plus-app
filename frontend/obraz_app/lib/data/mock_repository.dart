@@ -19,6 +19,7 @@ class MockRepository implements ObrazRepository {
   final _items = <ClothingItem>[];
   final _outfits = <Outfit>[];
   final _tasks = <String, _MockTask>{};
+  final _appearancePhotos = <bool, DateTime>{};
   int _bgAttempts = 0;
 
   AppUser _user = AppUser(
@@ -90,14 +91,34 @@ class MockRepository implements ObrazRepository {
       updateMe({'avatar_url': LocalImages.put(photo.bytes)});
 
   // --- внешность ---
+  DateTime get _appearanceClock => DateTime.now().toUtc().add(const Duration(hours: 5));
+
+  bool _appearancePhotoUsed(bool fullLength) {
+    final uploaded = _appearancePhotos[fullLength];
+    final now = _appearanceClock;
+    return uploaded?.year == now.year && uploaded?.month == now.month;
+  }
+
   @override
-  Future<AppearanceProfile?> getAppearance() => _later(() => _profile);
+  Future<AppearanceProfile?> getAppearance() => _later(() {
+        final profile = _profile;
+        if (profile == null) return null;
+        return AppearanceProfile.fromJson({
+          ...profile.toJson(),
+          'color_photo_uploaded_this_month': _appearancePhotoUsed(false),
+          'kibbe_photo_uploaded_this_month': _appearancePhotoUsed(true),
+        });
+      });
 
   @override
   Future<AiTask> analyzeAppearance(PickedPhoto photo, {bool fullLength = false}) => _later(() => _startTask(
         const Duration(seconds: 3),
         () {
+          if (_appearancePhotoUsed(fullLength)) {
+            throw 'Вы уже загружали фото в этом месяце. Новое фото можно загрузить с первого числа следующего месяца.';
+          }
           _profile ??= AppearanceProfile.fromJson(_seedProfileJson);
+          _appearancePhotos[fullLength] = _appearanceClock;
           return _profile!.toJson();
         },
       ));

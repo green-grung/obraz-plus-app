@@ -83,9 +83,9 @@ class _ColorTypeIntroScreenState extends State<ColorTypeIntroScreen> {
       } else if (widget.fullLength) {
         state.showToast('Тип по Кибби определён', 'Цветотип сохранён');
       } else {
-        state.showToast('Профиль готов', profile?.kibbeType == null
-            ? 'Цветотип определён. Для типа по Кибби нужно фото в полный рост.'
-            : 'Цветотип и тип по Кибби определены');
+        state.showToast('Цветотип определён', profile?.kibbeType == null
+            ? 'Для типа по Кибби можно отдельно загрузить фото в полный рост.'
+            : 'Палитра и рекомендации обновлены');
       }
       _openApp();
     } on ApiException catch (error) {
@@ -149,7 +149,7 @@ class _ColorTypeIntroScreenState extends State<ColorTypeIntroScreen> {
               busy: _analyzing,
               onTap: _takePhoto,
               footer: UnderlineLink(
-                label: widget.fromHome ? 'Вернуться на главную' : 'Пропустить и добавить вещи',
+                label: widget.fromHome ? 'Назад' : 'Пропустить и добавить вещи',
                 onTap: _analyzing ? null : () => _openApp(addItem: true),
               ),
             ),
