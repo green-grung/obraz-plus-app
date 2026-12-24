@@ -25,8 +25,9 @@ Future<PickedPhoto?> editPhoto(
       final width = source.width;
       final height = source.height;
       final bounds = Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble());
-      final crop = edit == PhotoEdit.crop ? await _pickCrop(context, bytes, bounds.size) : bounds;
-      if (crop == null || !context.mounted) return null;
+      final contour = edit == PhotoEdit.crop ? await _pickContour(context, source) : null;
+      if (!context.mounted || (edit == PhotoEdit.crop && contour == null)) return null;
+      final crop = contour?.getBounds() ?? bounds;
       final brightness = edit == PhotoEdit.brightness ? await _pickBrightness(context, bytes) : 0.0;
       if (brightness == null) return null;
       final sourceRect = Rect.fromLTRB(
@@ -42,18 +43,22 @@ Future<PickedPhoto?> editPhoto(
         canvas.translate(0, width.toDouble());
         canvas.rotate(-math.pi / 2);
       }
+      if (contour != null) {
+        canvas.translate(-sourceRect.left, -sourceRect.top);
+        canvas.clipPath(contour);
+      }
       final paint = Paint();
       if (edit == PhotoEdit.brightness) {
         paint.colorFilter = _brightnessFilter(brightness);
       }
       canvas.drawImageRect(source, sourceRect,
-          Rect.fromLTWH(0, 0, sourceRect.width, sourceRect.height), paint);
+          contour == null ? Rect.fromLTWH(0, 0, sourceRect.width, sourceRect.height) : sourceRect, paint);
       final picture = recorder.endRecording();
       try {
         final result = await picture.toImage(targetWidth, targetHeight);
         try {
           final data = await result.toByteData(format: ui.ImageByteFormat.png);
-          return PickedPhoto(data!.buffer.asUint8List(), 'edited.png');
+          return PickedPhoto(data!.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), 'edited.png');
         } finally {
           result.dispose();
         }
@@ -123,59 +128,60 @@ Future<double?> _pickBrightness(BuildContext context, Uint8List bytes) {
   );
 }
 
-Future<Rect?> _pickCrop(BuildContext context, Uint8List bytes, Size original) {
-  Rect? selection;
-  Offset? start;
-  return showDialog<Rect>(
+Future<Path?> _pickContour(BuildContext context, ui.Image source) {
+  final original = Size(source.width.toDouble(), source.height.toDouble());
+  final points = <Offset>[];
+  Path? selection;
+
+  return showDialog<Path>(
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, update) => AlertDialog(
-        title: const Text('Обрезать фото'),
+        title: const Text('Вырезать по контуру'),
         content: SizedBox(
-          width: 290,
+          width: 360,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const Text('Протяни рамку вокруг нужной части фото.'),
+            const Text('Обведи пальцем или мышью нужную часть фото одним движением.'),
             const SizedBox(height: 8),
             SizedBox(
-              height: math.min(300, MediaQuery.sizeOf(context).height * 0.45),
+              height: math.min(380, MediaQuery.sizeOf(context).height * 0.44),
               child: LayoutBuilder(builder: (context, constraints) {
                 final preview = applyBoxFit(BoxFit.contain, original, constraints.biggest).destination;
-                final scale = original.width / preview.width;
-                final chosen = selection;
+                final scale = preview.width / original.width;
+
+                Offset toImage(Offset position) => Offset(
+                      position.dx.clamp(0.0, preview.width).toDouble() / scale,
+                      position.dy.clamp(0.0, preview.height).toDouble() / scale,
+                    );
+
                 return Center(
                   child: SizedBox.fromSize(
                     size: preview,
                     child: GestureDetector(
                       behavior: HitTestBehavior.opaque,
-                      onPanStart: (event) => update(() {
-                        start = event.localPosition;
+                      onPanDown: (event) => update(() {
                         selection = null;
+                        points
+                          ..clear()
+                          ..add(toImage(event.localPosition));
                       }),
-                      onPanUpdate: (event) {
-                        final anchor = start;
-                        if (anchor == null) return;
-                        final rect = Rect.fromPoints(anchor, event.localPosition)
-                            .intersect(Offset.zero & preview);
-                        update(() => selection = Rect.fromLTRB(
-                          rect.left * scale, rect.top * scale,
-                          rect.right * scale, rect.bottom * scale,
-                        ));
-                      },
-                      child: Stack(fit: StackFit.expand, children: [
-                        Image.memory(bytes, fit: BoxFit.fill),
-                        if (chosen != null)
-                          Positioned.fromRect(
-                            rect: Rect.fromLTRB(
-                              chosen.left / scale, chosen.top / scale,
-                              chosen.right / scale, chosen.bottom / scale,
-                            ),
-                            child: IgnorePointer(
-                              child: DecoratedBox(
-                                decoration: BoxDecoration(border: Border.all(color: Colors.white, width: 2)),
-                              ),
-                            ),
-                          ),
-                      ]),
+                      onPanUpdate: (event) => update(() => points.add(toImage(event.localPosition))),
+                      onPanEnd: (_) => update(() {
+                        if (_hasArea(points, scale)) {
+                          selection = Path()..addPolygon(points, true);
+                        } else {
+                          points.clear();
+                        }
+                      }),
+                      onPanCancel: () => update(points.clear),
+                      child: CustomPaint(
+                        foregroundPainter: _ContourPainter(
+                          selection ?? (points.isEmpty ? Path() : (Path()..addPolygon(points, false))),
+                          scale,
+                          closed: selection != null,
+                        ),
+                        child: RawImage(image: source, fit: BoxFit.fill),
+                      ),
                     ),
                   ),
                 );
@@ -186,12 +192,60 @@ Future<Rect?> _pickCrop(BuildContext context, Uint8List bytes, Size original) {
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text('Отмена')),
           TextButton(
-            onPressed: selection != null && selection!.width >= 2 && selection!.height >= 2
-                ? () => Navigator.pop(context, selection) : null,
-            child: const Text('Применить'),
+            onPressed: points.isEmpty ? null : () => update(() {
+              points.clear();
+              selection = null;
+            }),
+            child: const Text('Сбросить'),
+          ),
+          TextButton(
+            onPressed: selection == null ? null : () => Navigator.pop(context, selection),
+            child: const Text('Вырезать'),
           ),
         ],
       ),
     ),
   );
+}
+
+bool _hasArea(List<Offset> points, double scale) {
+  if (points.length < 3) return false;
+  var area = 0.0;
+  var previous = points.last;
+  for (final point in points) {
+    area += previous.dx * point.dy - point.dx * previous.dy;
+    previous = point;
+  }
+  return area.abs() * scale * scale >= 16;
+}
+
+class _ContourPainter extends CustomPainter {
+  const _ContourPainter(this.contour, this.scale, {required this.closed});
+
+  final Path contour;
+  final double scale;
+  final bool closed;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = contour.transform(Matrix4.diagonal3Values(scale, scale, 1).storage);
+    if (closed) {
+      final shade = Path.combine(PathOperation.difference, Path()..addRect(Offset.zero & size), path);
+      canvas.drawPath(shade, Paint()..color = const Color(0x94000000));
+    }
+    canvas.drawPath(path, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeJoin = StrokeJoin.round
+      ..strokeWidth = 4
+      ..color = const Color(0xCC47232E));
+    canvas.drawPath(path, Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeJoin = StrokeJoin.round
+      ..strokeWidth = 2
+      ..color = Colors.white);
+  }
+
+  @override
+  bool shouldRepaint(_ContourPainter oldDelegate) =>
+      oldDelegate.contour != contour || oldDelegate.scale != scale || oldDelegate.closed != closed;
 }

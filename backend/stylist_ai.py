@@ -17,8 +17,11 @@ CLOUDFLARE_MODEL = "@cf/meta/llama-3.2-11b-vision-instruct"
 Result = TypeVar("Result", bound=BaseModel)
 
 
-class AppearanceChoice(BaseModel):
+class ColorChoice(BaseModel):
     color_type: str
+
+
+class AppearanceChoice(ColorChoice):
     kibbe_type: str | None
 
 
